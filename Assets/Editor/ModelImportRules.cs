@@ -4,17 +4,17 @@ using UnityEngine;
 namespace Horizonte.EditorTools
 {
     /// <summary>
-    /// Import settings for the Blender FBX buildings in Resources/Buildings: real-world metres, Blender's axes converted,
+    /// Import settings for the Blender FBX buildings (Assets/Modelos) and people (Resources/Personas): real-world metres, Blender's axes converted,
     /// no cameras, lights or animation. Each import logs the model's size so it can be checked against its footprint
     /// (one tile is 8 x 8 m).
     /// </summary>
     public sealed class ModelImportRules : AssetPostprocessor
     {
-        const string Folder = "/Modelos/";
+        const string Folder = "/Modelos/", People = "/Personas/";
 
         void OnPreprocessModel()
         {
-            if (!assetPath.Contains(Folder)) return;
+            if (!assetPath.Contains(Folder) && !assetPath.Contains(People)) return;
             var importer = (ModelImporter)assetImporter;
             importer.useFileScale = true;
             importer.globalScale = 1;
@@ -30,7 +30,7 @@ namespace Horizonte.EditorTools
 
         void OnPostprocessModel(GameObject root)
         {
-            if (!assetPath.Contains(Folder)) return;
+            if (!assetPath.Contains(Folder) && !assetPath.Contains(People)) return;
             var renderers = root.GetComponentsInChildren<Renderer>();
             if (renderers.Length == 0) return;
             var bounds = renderers[0].bounds;

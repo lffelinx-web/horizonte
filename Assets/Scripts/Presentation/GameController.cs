@@ -267,6 +267,26 @@ namespace Horizonte.Presentation
                 yield return null;
                 yield return null;
             }
+            // Up close the people are the detailed models, swinging their arms and legs.
+            SetHour(7.4f);
+            Rig.Distance = CameraRig.MinDistance;
+            yield return new WaitForSecondsRealtime(2);
+            for (int k = 0; k < 2; k++)
+            {
+                // The camera follows someone walking down the street.
+                Gait walker = null;
+                foreach (var g in FindObjectsByType<Gait>(FindObjectsSortMode.None))
+                    if (g.gameObject.activeInHierarchy && g.name == "Persona") walker = g;
+                for (float t = 0; t < 1.5f; t += Time.unscaledDeltaTime)
+                {
+                    if (walker != null) Rig.Focus = walker.transform.position;
+                    yield return null;
+                }
+                Debug.Log($"Horizonte: siguiendo a {(walker != null ? walker.name : "nadie")}, figura {(walker != null && walker.Torso.isVisible ? "detallada" : "sencilla")}");
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"captura_gente_cerca_{k + 1}.png"));
+                yield return null;
+                yield return null;
+            }
             SetSpeed(0);
         }
 
@@ -308,6 +328,39 @@ namespace Horizonte.Presentation
             yield return Shot("captura_tala_2.png", gate + new Vector3(0, 0, 25), 20, 95, 10);
             yield return Shot("captura_tala_3.png", gate + new Vector3(0, 0, 25), 20, 95, 14);
             Debug.Log($"Horizonte: madera tras la tala {City.Wood}, árboles marcados {City.Marked.Count}");
+            // Trees across the highway from the camp: the lumberjack has to cross the street.
+            if (camp >= 0)
+            {
+                int cx = camp % City.Width, cy = camp / City.Width, across = -1;
+                for (int d = 2; d <= 7 && across < 0; d++)
+                for (int dx = -2; dx <= 2 && across < 0; dx++)
+                {
+                    int x = cx + dx, y = cy + d;
+                    if (City.InBounds(x, y) && City.Terrain[City.Index(x, y)] == Simulation.Terrain.Forest && City.MarkTree(x, y) == FellResult.Ok) across = City.Index(x, y);
+                }
+                Debug.Log($"Horizonte: árbol al otro lado de la calle {(across < 0 ? "ninguno" : $"{across % City.Width},{across / City.Width}")}");
+                int wood = City.Wood;
+                yield return Shot("captura_tala_cruce_1.png", gate + new Vector3(0, 0, 45), 20, 110, 6);
+                yield return Shot("captura_tala_cruce_2.png", gate + new Vector3(0, 0, 45), 20, 110, 14);
+                Debug.Log($"Horizonte: tras cruzar, madera {wood} -> {City.Wood}, marcados {City.Marked.Count}, talando {City.Felling.Count}");
+
+                // A camp beside the dead-end street down to the lake, trees on the other side of it.
+                int sx = CityGenerator.EntranceEnd(City.Width) + 3, hy = Landscape.HighwayY(City.Height);
+                City.IgnoreRequirements = true;
+                var placed = City.Place(Catalog.Get("puesto_tala").Id, sx - 1, hy - 2);
+                City.FinishConstruction();
+                City.IgnoreRequirements = false;
+                int target = -1;
+                for (int y = hy - 1; y >= hy - 5 && target < 0; y--)
+                for (int x = sx + 1; x <= sx + 4 && target < 0; x++)
+                    if (City.Terrain[City.Index(x, y)] == Simulation.Terrain.Forest && City.MarkTree(x, y) == FellResult.Ok) target = City.Index(x, y);
+                Debug.Log($"Horizonte: puesto junto a la calle sin salida {placed}, árbol {(target < 0 ? "ninguno" : $"{target % City.Width},{target / City.Width}")}");
+                wood = City.Wood;
+                var spot = CityView.TileCentre(sx, hy - 3);
+                yield return Shot("captura_tala_calle_1.png", spot, 20, 90, 6);
+                yield return Shot("captura_tala_calle_2.png", spot, 20, 90, 16);
+                Debug.Log($"Horizonte: calle sin salida, madera {wood} -> {City.Wood}, marcados {City.Marked.Count}, talando {City.Felling.Count}");
+            }
             SetSpeed(0);
 
             SetHour(7);

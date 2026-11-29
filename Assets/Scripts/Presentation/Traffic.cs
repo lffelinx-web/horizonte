@@ -1026,7 +1026,9 @@ namespace Horizonte.Presentation
                 // A light bob in step with walking.
                 m.Phase += dt * 9;
                 m.Body.localPosition = new Vector3(m.Side, Mathf.Abs(Mathf.Sin(m.Phase)) * .06f, 0);
+                Figures.Stride(m.Go, m.Phase);
             }
+            else if (!m.Car) Figures.Stride(m.Go, 0, 0);
             return true;
         }
 

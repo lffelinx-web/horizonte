@@ -293,6 +293,7 @@ namespace Horizonte.Presentation
                 var t = w.Go.transform;
                 if (w.Wait > 0)
                 {
+                    Figures.Stride(w.Go, 0, 0);
                     w.Wait -= dt;
                     continue;
                 }

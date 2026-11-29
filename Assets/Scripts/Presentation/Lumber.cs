@@ -50,6 +50,7 @@ namespace Horizonte.Presentation
             marks.Clear();
             stations.Clear();
             crewTiles.Clear();
+            orphanSince.Clear();
             rescan = 0;
         }
 
@@ -63,6 +64,7 @@ namespace Horizonte.Presentation
                 rescan = .5f;
                 stations.Clear();
                 stations.AddRange(city.Stations());
+                ReleaseOrphans();
             }
 
             // Free lumberjacks take the next marked tile in reach of a camp.
@@ -95,6 +97,34 @@ namespace Horizonte.Presentation
             UpdateMarks();
         }
 
+        readonly Dictionary<int, float> orphanSince = new Dictionary<int, float>();
+
+        /// <summary>
+        /// A tile left "being felled" with no lumberjack on it (he was lost on the way) goes back on the list after a
+        /// few seconds, so the felling tool never stays blocked.
+        /// </summary>
+        void ReleaseOrphans()
+        {
+            for (int k = city.Felling.Count - 1; k >= 0; k--)
+            {
+                int tile = city.Felling[k];
+                bool worked = false;
+                foreach (var w in workers)
+                    if (w.Manual && w.Tile == tile && w.State != State.Back) worked = true;
+                if (worked)
+                {
+                    orphanSince.Remove(tile);
+                    continue;
+                }
+                if (!orphanSince.TryGetValue(tile, out float since)) orphanSince[tile] = since = Time.time;
+                if (Time.time - since < 5) continue;
+                orphanSince.Remove(tile);
+                city.StopFelling(tile);
+                view.EndFelling(tile);
+                if (city.Terrain[tile] == Simulation.Terrain.Forest) city.Marked.Add(tile);
+            }
+        }
+
         Vector3 Centre(int anchor)
         {
             var (w, h) = city.Size(anchor);
@@ -121,15 +151,52 @@ namespace Horizonte.Presentation
         }
 
         readonly List<Vector3> sidewalk = new List<Vector3>();
+        readonly List<Vector3> offRoad = new List<Vector3>(), byZebra = new List<Vector3>(), across = new List<Vector3>();
+
+        /// <summary>How far a walk is: from the start through every point to the end.</summary>
+        static float Length(Vector3 from, List<Vector3> points, Vector3 to)
+        {
+            float sum = 0;
+            var at = from;
+            foreach (var p in points)
+            {
+                sum += Vector3.Distance(new Vector3(at.x, 0, at.z), new Vector3(p.x, 0, p.z));
+                at = p;
+            }
+            return sum + Vector3.Distance(new Vector3(at.x, 0, at.z), new Vector3(to.x, 0, to.z));
+        }
 
         /// <summary>
-        /// How a lumberjack gets between his camp and the trees. Across open ground if he can; otherwise like everyone
-        /// else in town: out of the door, along the sidewalks, over the street only on a zebra, and off the street at the
-        /// edge nearest the trees. Straight across the grid only if no street leads there.
+        /// How a lumberjack gets between his camp and the trees. Three ways are weighed: across open ground without
+        /// touching a street, like everyone else in town along the sidewalks and over the street on a zebra, and straight
+        /// over the street where there is no zebra. Open ground wins unless it is a long way round (a lake, a block);
+        /// the zebra wins unless it means a long detour; otherwise he simply crosses.
         /// </summary>
         void Plan(Worker w, Vector3 from, Vector3 to, bool outbound)
         {
-            if (FindWay(w, from, to, false)) return;
+            bool hasOff = FindWay(w, from, to, false, offRoad);
+            bool hasZebra = ByZebra(w, from, to, outbound, byZebra);
+            bool hasAcross = FindWay(w, from, to, true, across);
+            float off = hasOff ? Length(from, offRoad, to) : float.MaxValue;
+            float zebra = hasZebra ? Length(from, byZebra, to) : float.MaxValue;
+            float straight = hasAcross ? Length(from, across, to) : float.MaxValue;
+            float best = Mathf.Min(off, Mathf.Min(zebra, straight));
+            List<Vector3> chosen = null;
+            if (hasOff && off <= best * 1.3f + 15) chosen = offRoad;
+            else if (hasZebra && zebra <= straight * 1.3f + 40) chosen = byZebra;
+            else if (hasAcross) chosen = across;
+            else if (hasZebra) chosen = byZebra;
+            w.Way.Clear();
+            if (chosen != null) foreach (var p in chosen) w.Way.Enqueue(p);
+        }
+
+        /// <summary>
+        /// Out of the door, along the sidewalks, over the street on a zebra, and off the street at the edge nearest the
+        /// trees, then over open ground to them. False when no street near the trees leads to the camp.
+        /// </summary>
+        bool ByZebra(Worker w, Vector3 from, Vector3 to, bool outbound, List<Vector3> points)
+        {
+            points.Clear();
             int W = city.Width;
             int Tile(Vector3 p) => city.Index(Mathf.Clamp(Mathf.FloorToInt(p.x / CityView.TileSize), 0, W - 1), Mathf.Clamp(Mathf.FloorToInt(p.z / CityView.TileSize), 0, city.Height - 1));
             // Open ground spreading out from the forest end, until it touches a street the camp can walk to.
@@ -153,18 +220,17 @@ namespace Horizonte.Presentation
                         if (!traffic.SidewalkWay(w.Station, j, d, sidewalk)) continue;
                         var ground = new List<Vector3>();
                         for (int k = i; k >= 0; k = toward[k]) ground.Add(CityView.TileCentre(k % W, k / W));
-                        w.Way.Clear();
                         if (outbound)
                         {
-                            foreach (var p in sidewalk) w.Way.Enqueue(p);
-                            for (int k = 0; k < ground.Count - 1; k++) w.Way.Enqueue(ground[k]);
+                            points.AddRange(sidewalk);
+                            for (int k = 0; k < ground.Count - 1; k++) points.Add(ground[k]);
                         }
                         else
                         {
-                            for (int k = ground.Count - 2; k >= 0; k--) w.Way.Enqueue(ground[k]);
-                            for (int k = sidewalk.Count - 1; k >= 0; k--) w.Way.Enqueue(sidewalk[k]);
+                            for (int k = ground.Count - 2; k >= 0; k--) points.Add(ground[k]);
+                            for (int k = sidewalk.Count - 1; k >= 0; k--) points.Add(sidewalk[k]);
                         }
-                        return;
+                        return true;
                     }
                     if (toward.ContainsKey(j)) continue;
                     var terrain = city.Terrain[j];
@@ -173,16 +239,16 @@ namespace Horizonte.Presentation
                     open.Enqueue(j);
                 }
             }
-            FindWay(w, from, to, true);
+            return false;
         }
 
         /// <summary>
         /// The way from one point to another across the grid, never through a building nor water or mountain, and over
         /// streets only when allowed, as tile centres to pass. Diagonal steps only where both neighbouring tiles are open.
         /// </summary>
-        bool FindWay(Worker w, Vector3 from, Vector3 to, bool streets)
+        bool FindWay(Worker w, Vector3 from, Vector3 to, bool streets, List<Vector3> points)
         {
-            w.Way.Clear();
+            points.Clear();
             int W = city.Width;
             int Tile(Vector3 p) => city.Index(Mathf.Clamp(Mathf.FloorToInt(p.x / CityView.TileSize), 0, W - 1), Mathf.Clamp(Mathf.FloorToInt(p.z / CityView.TileSize), 0, city.Height - 1));
             int start = Tile(from), goal = Tile(to);
@@ -197,29 +263,75 @@ namespace Horizonte.Presentation
                 if (city.IsRoad(x, y)) return streets;
                 return city.Building[i] == Catalog.None || city.Anchor[i] == w.Station;
             }
+            // Cheapest way: a step costs its length, and a street tile a lot more, so he crosses streets the short way
+            // (square to the kerb, never diagonally) instead of walking along them.
             var previous = new Dictionary<int, int> { [start] = -1 };
-            var open = new Queue<int>();
-            open.Enqueue(start);
-            while (open.Count > 0 && !previous.ContainsKey(goal))
+            var cost = new Dictionary<int, int> { [start] = 0 };
+            var open = new Heap();
+            open.Push(0, start);
+            while (open.Count > 0)
             {
-                int i = open.Dequeue(), x = i % W, y = i / W;
+                var (c, i) = open.Pop();
+                if (i == goal) break;
+                if (c > cost[i]) continue;
+                int x = i % W, y = i / W;
+                bool onRoad = city.IsRoad(x, y) && i != start;
                 for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
                 {
                     if (dx == 0 && dy == 0 || !Open(x + dx, y + dy)) continue;
-                    if (dx != 0 && dy != 0 && (!Open(x + dx, y) || !Open(x, y + dy))) continue;
+                    bool toRoad = city.IsRoad(x + dx, y + dy) && city.Index(x + dx, y + dy) != goal;
+                    if (dx != 0 && dy != 0 && (onRoad || toRoad || !Open(x + dx, y) || !Open(x, y + dy) || city.IsRoad(x + dx, y) || city.IsRoad(x, y + dy))) continue;
                     int j = city.Index(x + dx, y + dy);
-                    if (previous.ContainsKey(j)) continue;
+                    int n = c + (dx != 0 && dy != 0 ? 14 : 10) + (toRoad ? 40 : 0);
+                    if (cost.TryGetValue(j, out int old) && old <= n) continue;
+                    cost[j] = n;
                     previous[j] = i;
-                    open.Enqueue(j);
+                    open.Push(n, j);
                 }
             }
             if (!previous.ContainsKey(goal)) return false;
             var path = new List<int>();
             for (int k = previous[goal]; k >= 0 && k != start; k = previous[k]) path.Add(k);
             path.Reverse();
-            foreach (int k in path) w.Way.Enqueue(CityView.TileCentre(k % W, k / W));
+            foreach (int k in path) points.Add(CityView.TileCentre(k % W, k / W));
             return true;
+        }
+
+        /// <summary>A small binary min-heap of (cost, tile) for <see cref="FindWay"/>.</summary>
+        sealed class Heap
+        {
+            readonly List<(int cost, int tile)> items = new List<(int, int)>();
+            public int Count => items.Count;
+
+            public void Push(int cost, int tile)
+            {
+                items.Add((cost, tile));
+                for (int k = items.Count - 1; k > 0;)
+                {
+                    int up = (k - 1) / 2;
+                    if (items[up].cost <= items[k].cost) break;
+                    (items[up], items[k]) = (items[k], items[up]);
+                    k = up;
+                }
+            }
+
+            public (int cost, int tile) Pop()
+            {
+                var top = items[0];
+                items[0] = items[items.Count - 1];
+                items.RemoveAt(items.Count - 1);
+                for (int k = 0; ;)
+                {
+                    int l = k * 2 + 1, r = l + 1, m = k;
+                    if (l < items.Count && items[l].cost < items[m].cost) m = l;
+                    if (r < items.Count && items[r].cost < items[m].cost) m = r;
+                    if (m == k) break;
+                    (items[m], items[k]) = (items[k], items[m]);
+                    k = m;
+                }
+                return top;
+            }
         }
 
         /// <summary>Where to stand to chop a tree: just beside it, on the side he comes from.</summary>
