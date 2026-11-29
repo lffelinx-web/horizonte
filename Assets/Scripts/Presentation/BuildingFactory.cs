@@ -8,7 +8,7 @@ namespace Horizonte.Presentation
     /// <summary>
     /// Makes the object for a building. A prepared model in Resources/Buildings named like the catalog entry
     /// ("casa_basica", "hospital_general"…) wins over the procedural placeholder; letters at the end ("casa_basica_b")
-    /// are variants picked at random. Models face south (-Z) with the pivot at the centre of the footprint on the ground.
+    /// are variants picked at random, among them each building's other finish ("_v"). Models face south (-Z) with the pivot at the centre of the footprint on the ground.
     /// </summary>
     public sealed class BuildingFactory
     {
@@ -17,8 +17,6 @@ namespace Horizonte.Presentation
 
         readonly Dictionary<string, List<GameObject>> models = new Dictionary<string, List<GameObject>>();
         readonly Dictionary<ushort, Mesh> meshes = new Dictionary<ushort, Mesh>();
-        // The building material with the main walls repainted: terracotta, mustard, blue, mint, pink, peach.
-        readonly Material[] facades;
         static readonly Regex Variant = new Regex("_[a-z]$");
 
         public BuildingFactory()
@@ -29,8 +27,8 @@ namespace Horizonte.Presentation
                 if (!models.TryGetValue(key, out var list)) models[key] = list = new List<GameObject>();
                 list.Add(model);
             }
-            facades = Resources.LoadAll<Material>("Fachadas");
-            System.Array.Sort(facades, (a, b) => string.CompareOrdinal(a.name, b.name));
+            // Same pick for the same lot whatever order the models were loaded in.
+            foreach (var list in models.Values) list.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
         }
 
         public bool HasModel(BuildingDef def) => models.ContainsKey(def.Model);
@@ -41,7 +39,6 @@ namespace Horizonte.Presentation
             if (models.TryGetValue(def.Model, out var list))
             {
                 go = Object.Instantiate(list[(int)(seed % (uint)list.Count)]);
-                Paint(go, def, seed);
             }
             else
             {
@@ -53,23 +50,6 @@ namespace Horizonte.Presentation
             go.name = def.Model;
             go.transform.localRotation = Quaternion.Euler(0, rotation * 90, 0);
             return go;
-        }
-
-        /// <summary>
-        /// Houses and shops get a wall colour of their own, picked from the lot so it stays the same between visits.
-        /// About one in four keeps the colour it was modelled with.
-        /// </summary>
-        void Paint(GameObject go, BuildingDef def, uint seed)
-        {
-            if (facades.Length == 0 || (def.Category != Category.Housing && def.Category != Category.Commerce)) return;
-            int pick = (int)((seed / 7) % (uint)(facades.Length + 2));
-            if (pick >= facades.Length) return;
-            var renderer = go.GetComponent<MeshRenderer>();
-            if (renderer == null) return;
-            // Only the walls' material changes; see-through glass, if any, stays.
-            var materials = renderer.sharedMaterials;
-            materials[0] = facades[pick];
-            renderer.sharedMaterials = materials;
         }
 
         static Material[] Materials(BuildingDef def)

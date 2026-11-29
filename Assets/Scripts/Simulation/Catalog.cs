@@ -199,13 +199,13 @@ namespace Horizonte.Simulation
             Home("torre_residencial", "Torre residencial", 16000, 2, 2, 12, 320, 1200);
 
             // Commerce and offices.
-            Work("tienda_abarrotes", "Tienda de abarrotes", Category.Commerce, 450, 2, 2, 1, 6, false);
-            Work("mercado_municipal", "Mercado municipal", Category.Commerce, 2500, 3, 3, 2, 25, false, 100);
-            Work("supermercado", "Supermercado", Category.Commerce, 4500, 4, 3, 1, 40, false, 250);
-            Work("restaurante", "Restaurante", Category.Commerce, 1200, 3, 3, 2, 12, false, 60, 6, 3);
-            Work("centro_comercial", "Centro comercial", Category.Commerce, 14000, 4, 4, 3, 130, false, 900, 5, 5);
-            Work("edificio_oficinas", "Edificio de oficinas", Category.Commerce, 9000, 3, 3, 5, 120, false, 700);
-            Work("torre_corporativa", "Torre corporativa", Category.Commerce, 26000, 4, 3, 18, 360, false, 2500);
+            Work("tienda_abarrotes", "Tienda de abarrotes", Category.Commerce, 450, 1, 1, 1, 6, false);
+            Work("mercado_municipal", "Mercado municipal", Category.Commerce, 2500, 2, 2, 2, 25, false, 100);
+            Work("supermercado", "Supermercado", Category.Commerce, 4500, 2, 2, 1, 40, false, 250);
+            Work("restaurante", "Restaurante", Category.Commerce, 1200, 2, 2, 2, 12, false, 60, 6, 3);
+            Work("centro_comercial", "Centro comercial", Category.Commerce, 14000, 3, 3, 3, 130, false, 900, 5, 5);
+            Work("edificio_oficinas", "Edificio de oficinas", Category.Commerce, 9000, 2, 2, 5, 120, false, 700);
+            Work("torre_corporativa", "Torre corporativa", Category.Commerce, 26000, 2, 2, 18, 360, false, 2500);
             Work("centro_financiero", "Centro financiero", Category.Commerce, 45000, 5, 4, 14, 600, false, 6000, 6, 6);
 
             // Industry and production.

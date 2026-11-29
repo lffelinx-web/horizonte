@@ -53,8 +53,15 @@ namespace Horizonte.Presentation
             /// <summary>For people: how far right of the path they are right now (more while overtaking), and whether they stand waiting.</summary>
             public float Side;
             public bool Waiting;
+            /// <summary>
+            /// Stopped by a red light, or queued behind someone who is (a car in the line at the lights, a person waiting
+            /// to cross). Those wait as long as it takes; anyone else held up finds a way past.
+            /// </summary>
+            public bool Held;
             /// <summary>Hour it leaves (parked) or clock time it leaves (stopped); seconds it has been held up.</summary>
             public float Until, Stuck;
+            /// <summary>For people: seconds left walking without minding the others, to get out of a knot.</summary>
+            public float Escape, Blocked;
             /// <summary>The person walking back to the car before it leaves.</summary>
             public Mover Driver;
             /// <summary>The point this person was already let through the lights toward.</summary>
@@ -323,6 +330,9 @@ namespace Horizonte.Presentation
             m.Side = m.Offset;
             m.Waiting = false;
             m.Stuck = 0;
+            m.Held = false;
+            m.Escape = 0;
+            m.Blocked = 0;
             m.Go.transform.position = m.Points[0];
             m.Go.transform.localScale = Vector3.one;
             var heading = m.Points[1] - m.Points[0];
@@ -371,6 +381,27 @@ namespace Horizonte.Presentation
 
         /// <summary>Cars parked at the kerb right now, and drivers who found nowhere to park lately (for the alerts).</summary>
         public int StreetParked => kerb.Count;
+
+        /// <summary>For the screenshots: cars overlapping one another, and people standing still for no red light.</summary>
+        public string Report()
+        {
+            var cars = new List<Mover>(Driving());
+            int overlaps = 0;
+            for (int a = 0; a < cars.Count; a++)
+            for (int b = a + 1; b < cars.Count; b++)
+            {
+                var v = cars[a].Go.transform.position - cars[b].Go.transform.position;
+                v.y = 0;
+                if (v.magnitude < 2.2f) overlaps++;
+            }
+            int stuck = 0, held = 0;
+            foreach (var w in walkers)
+            {
+                if (w.Held) held++;
+                else if (w.Blocked > 4) stuck++;
+            }
+            return $"coches {cars.Count}, encimados {overlaps}; peatones {walkers.Count}, esperando semáforo {held}, atorados {stuck}";
+        }
         public int TurnedAway { get; private set; }
         float turnedAwayDecay;
 
@@ -454,6 +485,7 @@ namespace Horizonte.Presentation
             m.Bay = -1;
             m.KerbSide = 0;
             m.Stuck = 0;
+            m.Held = false;
             m.Next = 1;
             m.Age = 0;
             m.Leaving = -1;
@@ -782,6 +814,9 @@ namespace Horizonte.Presentation
             m.Side = m.Offset;
             m.Waiting = false;
             m.Stuck = 0;
+            m.Held = false;
+            m.Escape = 0;
+            m.Blocked = 0;
             m.Go.transform.position = m.Points[0];
             m.Go.transform.localScale = Vector3.one;
             m.Go.SetActive(true);
@@ -971,9 +1006,11 @@ namespace Horizonte.Presentation
             float step = (m.Car ? (m.Reverse.Contains(m.Next) ? ReverseSpeed : CarSpeed) : WalkSpeed) * dt;
             var p = t.position;
             // Keep a distance from the car ahead.
-            if (m.Car && Blocked(m, p, dt)) step = 0;
+            bool queued = false;
+            if (m.Car && Blocked(m, p, dt, out queued)) step = 0;
             // People do not walk through the one in front of them: they slow to its pace for a moment, then pass.
-            bool blocked = !m.Car && WalkBlocked(m, p, dt);
+            bool blocked = false;
+            if (!m.Car) blocked = WalkBlocked(m, p, dt, out queued);
             if (blocked) step = 0;
             bool waiting = false;
             while (step > 0 && m.Next < m.Points.Count)
@@ -1013,6 +1050,7 @@ namespace Horizonte.Presentation
             }
             // Someone standing still, for whatever reason, is someone the others queue behind.
             if (!m.Car) m.Waiting = waiting || blocked;
+            m.Held = waiting || queued;
             t.position = p;
             // People go in through the door at the end of their walk; cars finish their trip.
             if (m.Next >= m.Points.Count) return false;
@@ -1085,17 +1123,14 @@ namespace Horizonte.Presentation
         /// Whether another car is just ahead in the same lane, going the same way. A car held up for several seconds
         /// with no red light creeps on, so two cars can never wait for each other forever.
         /// </summary>
-        bool Blocked(Mover m, Vector3 p, float dt)
+        bool Blocked(Mover m, Vector3 p, float dt, out bool queued)
         {
+            queued = false;
             if (m.Reverse.Contains(m.Next)) return false;
-            if (m.Stuck > 4)
-            {
-                m.Stuck = m.Stuck > 5.5f ? 0 : m.Stuck + dt;
-                return false;
-            }
             var ahead = m.Go.transform.forward;
             ahead.y = 0;
             ahead.Normalize();
+            Mover blocker = null;
             foreach (var other in Driving())
             {
                 if (other == m) continue;
@@ -1108,11 +1143,29 @@ namespace Horizonte.Presentation
                 var otherWay = other.Go.transform.forward;
                 otherWay.y = 0;
                 if (Vector3.Dot(otherWay.normalized, ahead) < .5f) continue;
-                m.Stuck += dt;
+                blocker = other;
+                break;
+            }
+            if (blocker == null)
+            {
+                m.Stuck = 0;
+                return false;
+            }
+            // In the line at the lights: wait however long it takes, never into the car ahead.
+            if (blocker.Held)
+            {
+                queued = true;
+                m.Stuck = 0;
                 return true;
             }
-            m.Stuck = 0;
-            return false;
+            // Held up for no reason that will pass on its own (two cars in each other's way): creep on a little.
+            m.Stuck += dt;
+            if (m.Stuck > 4)
+            {
+                if (m.Stuck > 5.5f) m.Stuck = 0;
+                return Vector3.Distance(blocker.Go.transform.position, p) < 3.2f;
+            }
+            return true;
         }
 
         /// <summary>
@@ -1120,8 +1173,16 @@ namespace Horizonte.Presentation
         /// along the sidewalk) and nobody walks through the one in front: they keep its pace for a moment, then overtake
         /// a step further to the side. People coming the other way pass on their right.
         /// </summary>
-        bool WalkBlocked(Mover m, Vector3 p, float dt)
+        bool WalkBlocked(Mover m, Vector3 p, float dt, out bool queued)
         {
+            queued = false;
+            // Getting out of a knot: a few seconds minding nobody.
+            if (m.Escape > 0)
+            {
+                m.Escape -= dt;
+                m.Stuck = 0;
+                return false;
+            }
             bool overtaking = m.Stuck < 0;
             if (overtaking) m.Stuck = Mathf.Min(0, m.Stuck + dt);
             m.Side = Mathf.MoveTowards(m.Side, m.Offset + (overtaking ? .55f : 0), dt * 1.2f);
@@ -1137,11 +1198,22 @@ namespace Horizonte.Presentation
                 var v = ot.position + ot.right * other.Side - me;
                 v.y = 0;
                 float along = Vector3.Dot(v, ahead), aside = Mathf.Abs(Vector3.Dot(v, right));
+                bool sameWay = Vector3.Dot(ot.forward, ahead) > .5f;
+                if (other.Held && sameWay)
+                {
+                    // In the line to cross the same way: wait behind them for the green, however long.
+                    if (along < .1f || along > .75f || aside > .45f) continue;
+                    queued = true;
+                    return true;
+                }
                 if (other.Waiting)
                 {
-                    // Someone standing: wait behind them, whichever way they face (a long wait lets one squeeze by).
-                    if (along < .1f || along > .75f || aside > .45f || m.Stuck > 25) continue;
-                    if (!overtaking) m.Stuck += dt;
+                    // Someone standing for another reason (or waiting to cross the other way): not a line to join.
+                    // Stop a moment, then step round them.
+                    if (overtaking || along < .1f || along > .75f || aside > .45f) continue;
+                    m.Stuck += dt;
+                    if (m.Stuck > 1.5f) m.Stuck = -3;
+                    Knot(m, dt);
                     return true;
                 }
                 if (overtaking || along < .15f || along > .85f || aside > .4f) continue;
@@ -1149,10 +1221,21 @@ namespace Horizonte.Presentation
                 m.Stuck += dt;
                 // Stuck behind a slower walker for a while: overtake.
                 if (m.Stuck > 2.5f) m.Stuck = -3;
+                Knot(m, dt);
                 return true;
             }
             if (!overtaking) m.Stuck = 0;
+            m.Blocked = 0;
             return false;
+        }
+
+        /// <summary>Held up for six seconds without a red light to blame: walk on for three, minding nobody.</summary>
+        static void Knot(Mover m, float dt)
+        {
+            m.Blocked += dt;
+            if (m.Blocked < 6) return;
+            m.Blocked = 0;
+            m.Escape = 3;
         }
 
         IEnumerable<Mover> Driving()

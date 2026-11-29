@@ -49,8 +49,6 @@ namespace Horizonte.Presentation
             foreach (var model in Resources.LoadAll<GameObject>("Buildings"))
             foreach (var r in model.GetComponentsInChildren<Renderer>())
                 if (r.sharedMaterial != null && r.sharedMaterial.IsKeywordEnabled("_EMISSION") && seen.Add(r.sharedMaterial)) buildings.Add(r.sharedMaterial);
-            foreach (var m in Resources.LoadAll<Material>("Fachadas"))
-                if (seen.Add(m)) buildings.Add(m);
 
             lamps = Palette.Get("LampGlow");
             glass = Palette.Get("Glass");

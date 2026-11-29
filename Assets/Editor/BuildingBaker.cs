@@ -30,20 +30,8 @@ namespace Horizonte.EditorTools
         const string AlbedoPath = GeneratedFolder + "/Texturas.png";
         const string NormalsPath = GeneratedFolder + "/Relieves.png";
         const string GlassPath = GeneratedFolder + "/Vidrio.mat";
-        /// <summary>Materials with the facades repainted, loaded by the game to give each house and shop its colour.</summary>
-        const string FacadeFolder = "Assets/Resources/Fachadas";
         const string ShaderName = "Horizonte/Edificios";
 
-        /// <summary>Facade colours (sRGB): terracotta, mustard, blue, mint, Mexican pink and peach.</summary>
-        static readonly (string name, Color colour)[] FacadeColours =
-        {
-            ("terracota", new Color(.82f, .47f, .34f)),
-            ("mostaza", new Color(.92f, .74f, .36f)),
-            ("azul", new Color(.47f, .64f, .82f)),
-            ("menta", new Color(.56f, .79f, .67f)),
-            ("rosa", new Color(.89f, .53f, .62f)),
-            ("durazno", new Color(.95f, .72f, .56f)),
-        };
         const string MaterialPath = GeneratedFolder + "/Edificios.mat";
         const int PaletteSize = 32;
         const int Layer = 512, Columns = 8;
@@ -104,6 +92,8 @@ namespace Horizonte.EditorTools
                 if (model == null) continue;
                 string name = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
                 baked.Add((name, Combine(model, name, palette, lookup)));
+                // A finish of the same building in other colours (Texturas~/<name>_v): same mesh, its own textures.
+                if (Directory.Exists($"{TextureFolder}/{name}{FinishSuffix}")) baked.Add((name + FinishSuffix, Combine(model, name + FinishSuffix, palette, lookup)));
             }
 
             if (palette.Count > PaletteSize * PaletteSize) throw new InvalidOperationException($"Too many colours for the palette: {palette.Count}.");
@@ -170,9 +160,16 @@ namespace Horizonte.EditorTools
         }
 
         /// <summary>Homes keep opaque windows (there are hundreds of them); every other building gets see-through glass.</summary>
+        /// <summary>Ending of a finish: the same building in the other colours the artist painted it in.</summary>
+        const string FinishSuffix = "_v";
+
+        /// <summary>The building a finish belongs to ("casa_basica_v" → "casa_basica"), or the name itself.</summary>
+        static string BaseName(string name) => name.EndsWith(FinishSuffix) ? name.Substring(0, name.Length - FinishSuffix.Length) : name;
+
         static bool ClearGlass(string name)
         {
-            var def = Catalog.All.FirstOrDefault(d => d != null && d.Model == name);
+            string model = BaseName(name);
+            var def = Catalog.All.FirstOrDefault(d => d != null && d.Model == model);
             return def != null && def.Category != Category.Housing;
         }
 
@@ -324,7 +321,8 @@ namespace Horizonte.EditorTools
             {
                 smoothness = .08f;
             }
-            bool facade = !glass && !metal && !foliage && IsFacade(average, n);
+            // Walls keep the colour they were painted with; the variety comes from the finishes (<name>_v).
+            bool facade = false;
             if (texture != null && !glass)
             {
                 if (facade)
@@ -356,7 +354,7 @@ namespace Horizonte.EditorTools
         /// <summary>The colour texture of a material: the model's own version if it differs from the shared one.</summary>
         static string TextureOf(string model, string material)
         {
-            foreach (var folder in new[] { $"{TextureFolder}/{model}", TextureFolder })
+            foreach (var folder in new[] { $"{TextureFolder}/{model}", $"{TextureFolder}/{BaseName(model)}", TextureFolder })
             {
                 string path = $"{folder}/{material}_BaseColor.png";
                 if (File.Exists(path)) return path;
@@ -381,6 +379,14 @@ namespace Horizonte.EditorTools
                 }
             }
             string normalPath = texture.Replace("_BaseColor.png", "_Normal.png");
+            // A finish only brings new colours: its relief is the one of the building it repaints, or the shared one.
+            if (!File.Exists(normalPath))
+            {
+                string folder = Path.GetFileName(Path.GetDirectoryName(normalPath));
+                string file = Path.GetFileName(normalPath);
+                foreach (var candidate in new[] { $"{TextureFolder}/{BaseName(folder)}/{file}", $"{TextureFolder}/{file}" })
+                    if (File.Exists(candidate)) { normalPath = candidate; break; }
+            }
             var normal = File.Exists(normalPath) ? Load(normalPath) : Fill(new Color32(128, 128, 255, 255));
             layer = slices.Count;
             slices.Add(new Slice { Albedo = albedo, Normal = normal });
@@ -472,20 +478,6 @@ namespace Horizonte.EditorTools
                     : s.Window ? new Color32(150, 112, 62, 255) : new Color32(0, 0, 0, 255);
             }
             SavePng(PalettePath, colors, true);
-            for (int k = 0; k < FacadeColours.Length; k++)
-            {
-                var painted = (Color32[])colors.Clone();
-                for (int i = 0; i < palette.Count; i++)
-                {
-                    if (!palette[i].Facade) continue;
-                    // Keep how light or shaded the wall was drawn.
-                    Color original = palette[i].Color;
-                    float shade = Mathf.Clamp(original.grayscale / .72f, .8f, 1.15f);
-                    var c = FacadeColours[k].colour * shade;
-                    painted[i] = new Color(Mathf.Clamp01(c.r), Mathf.Clamp01(c.g), Mathf.Clamp01(c.b), 1);
-                }
-                SavePng(FacadePalettePath(k), painted, true);
-            }
             SavePng(GlossPath, gloss, false);
             SavePng(GlowPath, glow, true);
         }
@@ -548,21 +540,15 @@ namespace Horizonte.EditorTools
             importer.filterMode = FilterMode.Trilinear;
             importer.anisoLevel = 4;
             importer.wrapMode = TextureWrapMode.Repeat;
-            importer.maxTextureSize = 8192;
+            importer.maxTextureSize = 16384;
             importer.textureCompression = TextureImporterCompression.Compressed;
             importer.alphaIsTransparency = false;
             importer.SaveAndReimport();
         }
 
-        static string FacadePalettePath(int k) => $"{GeneratedFolder}/Paleta_{FacadeColours[k].name}.png";
-
         /// <summary>The shared building material, plus one per facade colour that only swaps the palette.</summary>
         static Material Material()
         {
-            Directory.CreateDirectory(FacadeFolder);
-            AssetDatabase.Refresh();
-            for (int k = 0; k < FacadeColours.Length; k++)
-                Material($"{FacadeFolder}/Edificios_{k}_{FacadeColours[k].name}.mat", FacadePalettePath(k));
             return Material(MaterialPath, PalettePath);
         }
 

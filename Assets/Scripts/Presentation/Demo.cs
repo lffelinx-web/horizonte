@@ -32,6 +32,8 @@ namespace Horizonte.Presentation
             Try(city, "mercado_municipal", cx - 17, cy - 2);
             Try(city, "restaurante", cx - 14, cy - 4);
             Try(city, "edificio_oficinas", cx - 5, cy - 4);
+            foreach (var model in new[] { "centro_comercial", "torre_corporativa" })
+                FirstFree(city, model, cx - 17, cy - 4, cx - 1, cy - 1);
             Fill(city, new[] { "tienda_abarrotes", "restaurante" }, cx - 13, cy - 4, cx - 1, cy - 1);
             Try(city, "consultorio", cx - 14, cy + 1);
             Try(city, "escuela_primaria", cx - 11, cy + 1);

@@ -263,7 +263,7 @@ namespace Horizonte.Presentation
                 if (shots[k].Item2 >= 0) SetHour(shots[k].Item2);
                 yield return new WaitForSecondsRealtime(shots[k].Item1);
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"captura_gente_{k + 1}.png"));
-                Debug.Log($"Horizonte: captura de gente {k + 1} a la hora {TimeOfDay * 24:0.0}");
+                Debug.Log($"Horizonte: captura de gente {k + 1} a la hora {TimeOfDay * 24:0.0}, {Traffic.Report()}");
                 yield return null;
                 yield return null;
             }
@@ -438,8 +438,8 @@ namespace Horizonte.Presentation
 
                 // Health care up close by day, textures and see-through glass.
                 Hud.HideInfo();
-                foreach (var model in new[] { "toma_agua", "consultorio", "clinica", "urgencias", "hospital_general", "laboratorio" })
-                    yield return CloseUp(folder, $"captura_{model}.png", i => City.DefAt(i)?.Model == model && City.Anchor[i] == i, model == "consultorio" ? 38 : model == "toma_agua" ? 60 : 70);
+                foreach (var model in new[] { "toma_agua", "consultorio", "clinica", "urgencias", "hospital_general", "laboratorio", "tienda_abarrotes", "mercado_municipal", "supermercado", "restaurante", "centro_comercial", "edificio_oficinas", "torre_corporativa" })
+                    yield return CloseUp(folder, $"captura_{model}.png", i => City.DefAt(i)?.Model == model && City.Anchor[i] == i, model == "consultorio" ? 38 : model == "toma_agua" ? 60 : model == "tienda_abarrotes" ? 40 : model == "torre_corporativa" ? 120 : 70);
 
                 // The big lake drawn down to a third: the shore dried out, the middle still under water.
                 if (City.Lakes.Count > 0)
