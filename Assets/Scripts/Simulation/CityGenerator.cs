@@ -67,20 +67,22 @@ namespace Horizonte.Simulation
         }
 
         /// <summary>
-        /// Three lakes in natural shapes: a big one in the forest south-west of the entrance, near where the town grows,
+        /// Three lakes in natural shapes: a big one right by the entrance, just south of the highway, so the first town has
+        /// water a short street away (its near shore cleared of trees, so it shows from the start);
         /// a small one at the foot of the mountains and another among the fields across the river. Deep in the middle,
         /// shallow at the shore; never on the mountain, the reserve, the river banks or the highway.
         /// </summary>
         static void AddLakes(City city, uint seed)
         {
             int w = city.Width, h = city.Height, hy = Landscape.HighwayY(h);
-            var lakes = new[] { (x: w * .2f, y: h * .22f, r: 5.6f), (x: w * .47f, y: h * .74f, r: 3.1f), (x: w * .84f, y: h * .2f, r: 3.3f) };
+            var lakes = new[] { (x: EntranceEnd(w) + 8f, y: hy - 7f, r: 5.6f), (x: w * .47f, y: h * .74f, r: 3.1f), (x: w * .84f, y: h * .2f, r: 3.3f) };
             byte id = 0;
             foreach (var (cx0, cy0, r) in lakes)
             {
                 id++;
                 // A little different on every map.
-                float cx = cx0 + (Landscape.Noise(id * 3.1f, 0, seed + 41) - .5f) * 4, cy = cy0 + (Landscape.Noise(0, id * 3.1f, seed + 43) - .5f) * 4;
+                float jitter = id == 1 ? 1.5f : 4;
+                float cx = cx0 + (Landscape.Noise(id * 3.1f, 0, seed + 41) - .5f) * jitter, cy = cy0 + (Landscape.Noise(0, id * 3.1f, seed + 43) - .5f) * jitter;
                 for (int y = (int)(cy - r * 1.5f); y <= cy + r * 1.5f; y++)
                 for (int x = (int)(cx - r * 1.5f); x <= cx + r * 1.5f; x++)
                 {
@@ -98,6 +100,19 @@ namespace Horizonte.Simulation
                     city.LakeOf[i] = id;
                     city.LakeDepth[i] = (byte)Math.Round(depth * 10);
                 }
+            }
+            // The near shore of the big lake and the way to it from the entrance: grass, not forest.
+            for (int y = hy - 14; y < hy - 1; y++)
+            for (int x = 1; x < EntranceEnd(w) + 16; x++)
+            {
+                int i = city.Index(x, y);
+                if (city.Terrain[i] != Terrain.Forest) continue;
+                bool shore = false;
+                for (int dy = -1; dy <= 1 && !shore; dy++)
+                for (int dx = -1; dx <= 1 && !shore; dx++)
+                    shore = city.InBounds(x + dx, y + dy) && city.LakeOf[city.Index(x + dx, y + dy)] == 1;
+                bool path = x <= EntranceEnd(w) + 4 && y >= hy - 3;
+                if ((shore && y >= hy - 9) || path) city.Terrain[i] = Terrain.Grass;
             }
             city.RebuildLakes();
         }

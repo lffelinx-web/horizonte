@@ -80,10 +80,11 @@ namespace Horizonte.Presentation
             Signals.Init(City);
             Sound.Init(Rig);
             Rig.Init(cam, new Vector2(City.Width, City.Height) * CityView.TileSize);
-            // Start at the entrance, looking west: the highway out of the tunnel into the clearing, forest all around.
-            Rig.Focus = CityView.TileCentre(1, City.Height / 2) + new Vector3(-6, 0, 0);
-            Rig.Yaw = 285;
-            Rig.Distance = 120;
+            // Start at the entrance, looking south-west: the highway out of the tunnel into the clearing, the big lake
+            // beside it, forest all around.
+            Rig.Focus = CityView.TileCentre(4, City.Height / 2 - 4);
+            Rig.Yaw = 250;
+            Rig.Distance = 150;
             UpdateReach();
         }
 

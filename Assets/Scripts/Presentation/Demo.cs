@@ -22,7 +22,7 @@ namespace Horizonte.Presentation
             Road(city, City.Line(cx - 22, cy - 10, cx - 18, cy - 10));
             // From the end of the highway out of the tunnel to the town.
             Road(city, City.Line(CityGenerator.EntranceEnd(city.Width), cy, cx - 18, cy));
-            Try(city, "central_termoelectrica", cx - 22, cy - 9);
+            Try(city, "central_termoelectrica", cx - 21, cy + 1);
 
             // Industry to the south, then shops, then homes; services spread among them.
             Try(city, "granja_agricola", cx - 17, cy - 9);
@@ -56,12 +56,18 @@ namespace Horizonte.Presentation
             for (int px = cx - 17; px <= cx - 1 && !parked; px++)
                 parked = city.Place(Catalog.Get("estacionamiento").Id, px, py) == PlaceResult.Ok;
 
-            // Water: a street down to the big lake and an intake on its shore.
-            int sx = cx - 18, sy = cy - 11;
-            while (sy > 2 && city.Terrain[city.Index(sx, sy - 1)] != Terrain.Water) Road(city, new[] { (sx, sy--) });
-            Road(city, new[] { (sx, sy) });
-            Try(city, "toma_agua", sx + 1, sy);
-            Try(city, "toma_agua", sx - 1, sy);
+            // Water: an intake on the shore of the big lake, by the end of the highway, on a short street from it.
+            int hy = Landscape.HighwayY(city.Height), ex = CityGenerator.EntranceEnd(city.Width) + 3;
+            for (int y = hy - 1; y > 2; y--)
+            {
+                Road(city, new[] { (ex, y) });
+                if (city.LakeOf[city.Index(ex, y - 1)] > 0 || city.LakeOf[city.Index(ex + 1, y - 1)] > 0)
+                {
+                    Try(city, "toma_agua", ex + 1, y);
+                    Try(city, "toma_agua", ex - 1, y);
+                    break;
+                }
+            }
 
             // Wood: a logging camp by the grove across the highway from the first block.
             int gx = cx - 23, ry = cy - 1;
