@@ -23,6 +23,9 @@ namespace Horizonte.Presentation
             // From the end of the highway out of the tunnel to the town.
             Road(city, City.Line(CityGenerator.EntranceEnd(city.Width), cy, cx - 18, cy));
             Try(city, "central_termoelectrica", cx - 21, cy + 1);
+            // Clean power along the street in from the highway.
+            foreach (var model in new[] { "planta_solar", "parque_eolico", "central_geotermica" })
+                FirstFree(city, model, cx - 40, cy + 1, cx - 22, cy + 1);
 
             // Industry to the south, then shops, then homes; services spread among them.
             Try(city, "granja_agricola", cx - 17, cy - 9);
@@ -32,7 +35,7 @@ namespace Horizonte.Presentation
             Try(city, "mercado_municipal", cx - 17, cy - 2);
             Try(city, "restaurante", cx - 14, cy - 4);
             Try(city, "edificio_oficinas", cx - 5, cy - 4);
-            foreach (var model in new[] { "centro_comercial", "torre_corporativa" })
+            foreach (var model in new[] { "centro_comercial", "centro_financiero", "torre_corporativa" })
                 FirstFree(city, model, cx - 17, cy - 4, cx - 1, cy - 1);
             Fill(city, new[] { "tienda_abarrotes", "restaurante" }, cx - 13, cy - 4, cx - 1, cy - 1);
             Try(city, "consultorio", cx - 14, cy + 1);
@@ -95,7 +98,7 @@ namespace Horizonte.Presentation
             Road(city, City.Line(0, street, city.Width - 1, street));
             foreach (var def in Catalog.All)
             {
-                if (def == null || def.IsRoad) continue;
+                if (def == null || def.IsRoad || def.Legacy) continue;
                 if (x + def.Width >= city.Width - 1)
                 {
                     street += 13;

@@ -22,8 +22,10 @@ namespace Horizonte.Simulation
         public readonly List<int> Tiles = new List<int>();
 
         public float Level => Capacity <= 0 ? 0 : Volume / Capacity;
-        /// <summary>Once run dry, a lake gives no water until it is back to a tenth of its size.</summary>
+        /// <summary>Once run dry, a lake stays dry while an intake is on its shore; without one it fills up again.</summary>
         public bool Dried;
+        /// <summary>Intakes on its shore, counted every hour.</summary>
+        public int Intakes;
         public bool Dry => Dried || Volume < .5f;
         /// <summary>Days of water left at the present rate, or -1 if it is not going down.</summary>
         public float DaysLeft => Draw > Inflow ? Volume / (Draw - Inflow) : -1;
@@ -111,10 +113,19 @@ namespace Horizonte.Simulation
         /// <summary>Every hour: water flows in, the town's intakes draw it out, the shore moves.</summary>
         void UpdateLakes()
         {
+            foreach (var lake in Lakes) lake.Intakes = 0;
+            for (int i = 0; i < Anchor.Length; i++)
+            {
+                if (Anchor[i] != i || (DefAt(i)?.Intake ?? 0) <= 0) continue;
+                int source = SourceOf(i);
+                if (source > 0) Lakes[source - 1].Intakes++;
+            }
             foreach (var lake in Lakes)
             {
                 lake.Volume = Math.Max(0, Math.Min(lake.Capacity, lake.Volume + (lake.Inflow - lake.Draw) / HoursPerDay));
                 if (lake.Volume < .5f) lake.Dried = true;
+                // While an intake is on its shore, what flows in is drawn off before it gathers.
+                if (lake.Dried && lake.Intakes > 0) lake.Volume = 0;
                 else if (lake.Dried && lake.Volume >= lake.Capacity * .1f) lake.Dried = false;
                 SettleLake(lake);
             }

@@ -1071,7 +1071,8 @@ namespace Horizonte.Presentation
                     var def = city.DefAt(a);
                     if (def == null || city.Construction[a] > 0 || kv.Value == null || !kv.Value.activeInHierarchy) continue;
                     string icon = null;
-                    if (!city.Served[a] && !def.Standalone) icon = "road";
+                    if (def.Legacy) icon = "warning";
+                    else if (!city.Served[a] && !def.Standalone) icon = "road";
                     else if (def.PowerUse > 0 && def.PowerSupply <= 0 && !city.Powered[a]) icon = "bolt";
                     else if (def.Kind == Kind.Housing && city.Population >= Catalog.ServiceThreshold(Service.Water) && !city.Covered(a, Service.Water)) icon = "water";
                     if (icon != null) wanted[a] = icon;

@@ -266,6 +266,14 @@ namespace Horizonte.Presentation
                 Debug.Log($"Horizonte: captura de gente {k + 1} a la hora {TimeOfDay * 24:0.0}, {Traffic.Report()}");
                 yield return null;
                 yield return null;
+                // Mid-morning: the shops' own car parks with the cars of the people who work there.
+                if (k == 2)
+                {
+                    var (focus, yaw, distance) = (Rig.Focus, Rig.Yaw, Rig.Distance);
+                    foreach (var model in new[] { "supermercado", "centro_comercial" })
+                        yield return CloseUp(folder, $"captura_estacionamiento_{model}.png", i => City.DefAt(i)?.Model == model, 60);
+                    (Rig.Focus, Rig.Yaw, Rig.Distance) = (focus, yaw, distance);
+                }
             }
             // Up close the people are the detailed models, swinging their arms and legs.
             SetHour(7.4f);
@@ -438,8 +446,8 @@ namespace Horizonte.Presentation
 
                 // Health care up close by day, textures and see-through glass.
                 Hud.HideInfo();
-                foreach (var model in new[] { "toma_agua", "consultorio", "clinica", "urgencias", "hospital_general", "laboratorio", "tienda_abarrotes", "mercado_municipal", "supermercado", "restaurante", "centro_comercial", "edificio_oficinas", "torre_corporativa" })
-                    yield return CloseUp(folder, $"captura_{model}.png", i => City.DefAt(i)?.Model == model && City.Anchor[i] == i, model == "consultorio" ? 38 : model == "toma_agua" ? 60 : model == "tienda_abarrotes" ? 40 : model == "torre_corporativa" ? 120 : 70);
+                foreach (var model in new[] { "toma_agua", "consultorio", "clinica", "urgencias", "hospital_general", "laboratorio", "tienda_abarrotes", "mercado_municipal", "supermercado", "restaurante", "centro_comercial", "edificio_oficinas", "torre_corporativa", "centro_financiero", "central_termoelectrica", "planta_solar", "parque_eolico", "central_geotermica" })
+                    yield return CloseUp(folder, $"captura_{model}.png", i => City.DefAt(i)?.Model == model && City.Anchor[i] == i, model == "consultorio" ? 38 : model == "toma_agua" ? 60 : model == "tienda_abarrotes" ? 40 : model == "torre_corporativa" || model == "centro_financiero" ? 120 : model == "central_termoelectrica" ? 100 : 70);
 
                 // The big lake drawn down to a third: the shore dried out, the middle still under water.
                 if (City.Lakes.Count > 0)

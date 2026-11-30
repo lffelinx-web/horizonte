@@ -133,10 +133,18 @@ namespace Horizonte.Simulation
                 var def = Catalog.Get(city.Building[i]);
                 // The south-west corner is the anchor and keeps the rotation, which tells how a rectangular footprint lies.
                 var (w, h) = City.Footprint(def, (city.Rotation[i] & 1) == 1);
-                bool fits = true;
-                for (int dy = 0; dy < h && fits; dy++)
-                for (int dx = 0; dx < w && fits; dx++)
-                    fits = city.InBounds(x + dx, y + dy) && city.Building[city.Index(x + dx, y + dy)] == def.Id && city.Anchor[city.Index(x + dx, y + dy)] < 0;
+                bool fits = Fits(city, x, y, w, h, def.Id);
+                // A building that has grown since keeps its old lot.
+                var old = Catalog.LegacyOf(def);
+                if (!fits && old != null)
+                {
+                    (w, h) = City.Footprint(old, (city.Rotation[i] & 1) == 1);
+                    fits = Fits(city, x, y, w, h, def.Id);
+                    if (fits)
+                        for (int dy = 0; dy < h; dy++)
+                        for (int dx = 0; dx < w; dx++)
+                            city.Building[city.Index(x + dx, y + dy)] = old.Id;
+                }
                 if (!fits)
                 {
                     city.Building[i] = Catalog.None;
@@ -147,6 +155,15 @@ namespace Horizonte.Simulation
                 for (int dx = 0; dx < w; dx++)
                     city.Anchor[city.Index(x + dx, y + dy)] = i;
             }
+        }
+
+        static bool Fits(City city, int x, int y, int w, int h, ushort id)
+        {
+            for (int dy = 0; dy < h; dy++)
+            for (int dx = 0; dx < w; dx++)
+                if (!city.InBounds(x + dx, y + dy) || city.Building[city.Index(x + dx, y + dy)] != id || city.Anchor[city.Index(x + dx, y + dy)] >= 0)
+                    return false;
+            return true;
         }
     }
 }

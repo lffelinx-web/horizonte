@@ -73,6 +73,11 @@ namespace Horizonte.Simulation
         public int Floors = 1;
         /// <summary>One line for the building menu.</summary>
         public string Summary;
+        /// <summary>Model drawn instead of its own and how much it is shrunk (an old footprint of a building that grew).</summary>
+        public string Look;
+        public float LookScale = 1;
+        /// <summary>Only kept by buildings placed before their model changed size: not in the menus.</summary>
+        public bool Legacy;
 
         public bool IsRoad => Kind == Kind.Road;
     }
@@ -100,8 +105,13 @@ namespace Horizonte.Simulation
 
         public static IEnumerable<BuildingDef> InCategory(Category c)
         {
-            foreach (var d in defs) if (d != null && d.Category == c) yield return d;
+            foreach (var d in defs) if (d != null && d.Category == c && !d.Legacy) yield return d;
         }
+
+        static readonly Dictionary<string, BuildingDef> legacyOf = new Dictionary<string, BuildingDef>();
+
+        /// <summary>The old, smaller footprint of a building that grew, kept by the ones placed before; null if it never changed.</summary>
+        public static BuildingDef LegacyOf(BuildingDef def) => def != null && legacyOf.TryGetValue(def.Model, out var old) ? old : null;
 
         static BuildingDef Add(string model, string name, Category category, Kind kind, int cost, int upkeep, int w, int h, int floors, int minPop = 0)
         {
@@ -206,7 +216,7 @@ namespace Horizonte.Simulation
             Work("centro_comercial", "Centro comercial", Category.Commerce, 14000, 3, 3, 3, 130, false, 900, 5, 5);
             Work("edificio_oficinas", "Edificio de oficinas", Category.Commerce, 9000, 2, 2, 5, 120, false, 700);
             Work("torre_corporativa", "Torre corporativa", Category.Commerce, 26000, 2, 2, 18, 360, false, 2500);
-            Work("centro_financiero", "Centro financiero", Category.Commerce, 45000, 5, 4, 14, 600, false, 6000, 6, 6);
+            Work("centro_financiero", "Centro financiero", Category.Commerce, 45000, 3, 3, 10, 600, false, 6000, 6, 6);
 
             // Industry and production.
             Work("granja_agricola", "Granja agrícola", Category.Industry, 1500, 4, 4, 1, 12, true);
@@ -238,9 +248,18 @@ namespace Horizonte.Simulation
             // A small, cheap generator so a new town can afford its first lights.
             var generator = Plant("generador", "Generador eléctrico", 800, 30, 1, 1, 1, 40, 7, 0, -8, 3);
             generator.Summary = "40 MW · barato de mantener";
-            Plant("central_termoelectrica", "Central termoeléctrica", 6000, 200, 2, 2, 3, 400, 12, 0, -35, 7);
+            var thermal = Plant("central_termoelectrica", "Central termoeléctrica", 6000, 200, 3, 3, 3, 400, 12, 0, -35, 7);
+            // One built while the plant took 2 x 2 keeps its lot, drawn smaller, until it is pulled down and built again.
+            var oldThermal = Plant("central_termoelectrica_2x2", "Central termoeléctrica", 6000, 200, 2, 2, 3, 400, 12, 0, -35, 7);
+            oldThermal.Look = thermal.Model;
+            oldThermal.LookScale = 2 / 3f;
+            oldThermal.Legacy = true;
+            oldThermal.Summary = "Modelo anterior: demuélela y vuelve a construirla para el modelo nuevo";
+            legacyOf[thermal.Model] = oldThermal;
             Plant("planta_solar", "Planta solar", 5000, 40, 2, 2, 1, 120, 8, 200);
             Plant("parque_eolico", "Parque eólico", 8000, 60, 2, 2, 1, 220, 10, 500);
+            var geothermal = Plant("central_geotermica", "Central geotérmica", 10000, 120, 2, 2, 2, 350, 12, 1500);
+            geothermal.Summary = "350 MW · calor del subsuelo, sin humo";
             var hydro = Plant("central_hidroelectrica", "Central hidroeléctrica", 20000, 300, 2, 2, 3, 900, 14, 2000);
             hydro.NeedsWater = true;
             hydro.Summary = "900 MW · junto al río";

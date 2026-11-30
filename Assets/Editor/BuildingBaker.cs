@@ -84,6 +84,8 @@ namespace Horizonte.EditorTools
             var palette = new List<Swatch>();
             var lookup = new Dictionary<Swatch, int>();
             var baked = new List<(string name, Mesh mesh)>();
+            // Pieces that move (wind rotors), each with its building, its own name and its pivot.
+            var moving = new List<(string building, string part, Vector3 pivot, Mesh mesh)>();
 
             foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { SourceFolder }))
             {
@@ -91,9 +93,17 @@ namespace Horizonte.EditorTools
                 var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 if (model == null) continue;
                 string name = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-                baked.Add((name, Combine(model, name, palette, lookup)));
+                Add(name);
                 // A finish of the same building in other colours (Texturas~/<name>_v): same mesh, its own textures.
-                if (Directory.Exists($"{TextureFolder}/{name}{FinishSuffix}")) baked.Add((name + FinishSuffix, Combine(model, name + FinishSuffix, palette, lookup)));
+                if (Directory.Exists($"{TextureFolder}/{name}{FinishSuffix}")) Add(name + FinishSuffix);
+
+                void Add(string bakedName)
+                {
+                    baked.Add((bakedName, Combine(model, bakedName, palette, lookup)));
+                    var turn = Matrix4x4.Rotate(Quaternion.Euler(0, FrontYaw, 0));
+                    foreach (var part in MovingParts(model))
+                        moving.Add((bakedName, part.name.ToLowerInvariant(), turn.MultiplyPoint3x4(part.position), Combine(model, bakedName, palette, lookup, part)));
+                }
             }
 
             if (palette.Count > PaletteSize * PaletteSize) throw new InvalidOperationException($"Too many colours for the palette: {palette.Count}.");
@@ -102,28 +112,10 @@ namespace Horizonte.EditorTools
             var material = Material();
             var glass = GlassMaterial();
 
+            var kept = baked.Select(b => b.name).ToHashSet();
             foreach (var (name, bakedMesh) in baked)
             {
-                var mesh = bakedMesh;
-                // The palette part of the look can only be filled once every colour has its texel.
-                var look = new List<Vector4>();
-                mesh.GetUVs(1, look);
-                for (int k = 0; k < look.Count; k++)
-                {
-                    var t = Texel((int)look[k].x);
-                    look[k] = new Vector4(t.x, t.y, look[k].z, look[k].w);
-                }
-                mesh.SetUVs(1, look);
-                MeshLodUtility.GenerateMeshLods(mesh);
-
-                string meshPath = $"{GeneratedFolder}/{name}.asset";
-                var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
-                if (existing != null)
-                {
-                    EditorUtility.CopySerialized(mesh, existing);
-                    mesh = existing;
-                }
-                else AssetDatabase.CreateAsset(mesh, meshPath);
+                var mesh = Store(bakedMesh, name);
 
                 var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
                 go.GetComponent<MeshFilter>().sharedMesh = mesh;
@@ -136,14 +128,51 @@ namespace Horizonte.EditorTools
                 var renderer = go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterials = mesh.subMeshCount > 1 ? new[] { material, glass } : new[] { material };
                 renderer.shadowCastingMode = ShadowCastingMode.On;
+                foreach (var (building, part, pivot, partMesh) in moving)
+                {
+                    if (building != name) continue;
+                    string partName = $"{name}~{part}";
+                    kept.Add(partName);
+                    var piece = new GameObject(part, typeof(MeshFilter), typeof(MeshRenderer));
+                    piece.transform.SetParent(go.transform, false);
+                    piece.transform.localPosition = pivot;
+                    piece.GetComponent<MeshFilter>().sharedMesh = Store(partMesh, partName);
+                    var pieceRenderer = piece.GetComponent<MeshRenderer>();
+                    pieceRenderer.sharedMaterials = new[] { material };
+                    pieceRenderer.shadowCastingMode = ShadowCastingMode.On;
+                }
                 PrefabUtility.SaveAsPrefabAsset(go, $"{PrefabFolder}/{name}.prefab");
                 UnityEngine.Object.DestroyImmediate(go);
                 var b = mesh.bounds;
                 Debug.Log($"Horizonte: edificio {name}: {mesh.vertexCount} vértices, {b.size.x:0.0} x {b.size.z:0.0} m, {b.size.y:0.0} m de alto, {mesh.lodCount} niveles de detalle{(doors.ContainsKey(name) ? ", con puerta" : ", sin puerta")}{(mesh.subMeshCount > 1 ? ", vidrio transparente" : "")}.");
             }
-            RemoveStale(baked.Select(b => b.name).ToHashSet());
+            RemoveStale(kept);
             AssetDatabase.SaveAssets();
-            Debug.Log($"Horizonte: {baked.Count} edificios preparados, {palette.Count} colores en la paleta, {slices.Count} texturas.");
+            Debug.Log($"Horizonte: {baked.Count} edificios preparados, {moving.Count} piezas móviles, {palette.Count} colores en la paleta, {slices.Count} texturas.");
+        }
+
+        /// <summary>Fills in the palette texels, adds the levels of detail and saves the mesh as an asset (over the old one).</summary>
+        static Mesh Store(Mesh mesh, string name)
+        {
+            // The palette part of the look can only be filled once every colour has its texel.
+            var look = new List<Vector4>();
+            mesh.GetUVs(1, look);
+            for (int k = 0; k < look.Count; k++)
+            {
+                var t = Texel((int)look[k].x);
+                look[k] = new Vector4(t.x, t.y, look[k].z, look[k].w);
+            }
+            mesh.SetUVs(1, look);
+            MeshLodUtility.GenerateMeshLods(mesh);
+            string meshPath = $"{GeneratedFolder}/{name}.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (existing == null)
+            {
+                AssetDatabase.CreateAsset(mesh, meshPath);
+                return mesh;
+            }
+            EditorUtility.CopySerialized(mesh, existing);
+            return existing;
         }
 
         /// <summary>Deletes prepared buildings whose model left Assets/Modelos, so they fall back to the placeholder.</summary>
@@ -178,7 +207,7 @@ namespace Horizonte.EditorTools
         /// coordinates; UV1 holds (palette index, 0, texture layer, colour scale), the index turned into a texel later.
         /// See-through glass goes to a second submesh.
         /// </summary>
-        static Mesh Combine(GameObject model, string name, List<Swatch> palette, Dictionary<Swatch, int> lookup)
+        static Mesh Combine(GameObject model, string name, List<Swatch> palette, Dictionary<Swatch, int> lookup, Transform part = null)
         {
             var vertices = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -195,8 +224,11 @@ namespace Horizonte.EditorTools
                 var renderer = filter.GetComponent<MeshRenderer>();
                 var source = filter.sharedMesh;
                 if (renderer == null || source == null) continue;
+                // Moving parts (wind rotors) are baked on their own, round their pivot.
+                if (MovingPart(filter.transform) != part) continue;
                 // Includes the root, which carries the turn from Blender's Z-up axes to Unity's Y-up ones.
                 var matrix = turn * filter.transform.localToWorldMatrix;
+                if (part != null) matrix = Matrix4x4.Translate(-(turn.MultiplyPoint3x4(part.position))) * matrix;
                 var normalMatrix = matrix.inverse.transpose;
                 bool flip = matrix.determinant < 0;
                 var srcVertices = source.vertices;
@@ -246,6 +278,26 @@ namespace Horizonte.EditorTools
             mesh.RecalculateBounds();
             mesh.RecalculateTangents();
             return mesh;
+        }
+
+        /// <summary>The wind rotor ("Rotor_…") a piece of a model belongs to, or null for the still building.</summary>
+        static Transform MovingPart(Transform t)
+        {
+            for (; t != null; t = t.parent)
+                if (t.name.StartsWith("Rotor_", StringComparison.OrdinalIgnoreCase)) return t;
+            return null;
+        }
+
+        static List<Transform> MovingParts(GameObject model)
+        {
+            var parts = new List<Transform>();
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var p = MovingPart(filter.transform);
+                if (p != null && !parts.Contains(p)) parts.Add(p);
+            }
+            parts.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            return parts;
         }
 
         /// <summary>Front door of each model (the bottom middle of its "puerta" faces nearest the front), where people come out.</summary>

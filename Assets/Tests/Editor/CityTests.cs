@@ -158,7 +158,8 @@ namespace Horizonte.Tests
             city.Occupants[city.Index(8, 11)] = 320;
             city.Refresh();
             Assert.AreEqual(60, city.UtilitySupply(Service.Water));
-            Assert.AreEqual(1 + 64 + 2, city.UtilityDemand(Service.Water));
+            // A house, the tower and the 3 x 3 power plant.
+            Assert.AreEqual(1 + 64 + 4, city.UtilityDemand(Service.Water));
             Assert.IsTrue(city.Covered(city.Index(5, 11), Service.Water));
             Assert.IsFalse(city.Covered(city.Index(8, 11), Service.Water));
         }
@@ -246,6 +247,24 @@ namespace Horizonte.Tests
             Assert.AreEqual(24, copy.GateX);
             Assert.AreEqual(city.Population, copy.Population);
             Assert.AreEqual(city.Name, copy.Name);
+        }
+
+        [Test]
+        public void APlantSavedWhenItWasSmallerKeepsItsOldLot()
+        {
+            var city = Flat();
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("central_termoelectrica_2x2"), 0, 11));
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("casa_basica"), 2, 11));
+            // A save from before the plant grew to 3 x 3 names its 2 x 2 tiles with the plant's own model.
+            var save = CitySave.From(city);
+            save.models = System.Array.ConvertAll(save.models, m => m == "central_termoelectrica_2x2" ? "central_termoelectrica" : m);
+            var copy = save.ToCity();
+            int anchor = copy.Index(0, 11);
+            Assert.AreEqual(anchor, copy.Anchor[anchor]);
+            Assert.IsTrue(copy.DefAt(anchor).Legacy);
+            Assert.AreEqual((2, 2), copy.Size(anchor));
+            Assert.AreEqual("casa_basica", copy.DefAt(copy.Index(2, 11)).Model);
+            Assert.IsFalse(Catalog.InCategory(Category.Energy).Any(d => d.Legacy));
         }
 
         [Test]

@@ -15,7 +15,7 @@ namespace Horizonte.Presentation
         const int MaxWalkers = 45;
         const float WalkSpeed = 1.4f, CarSpeed = 7.5f, ReverseSpeed = 2.2f;
         /// <summary>Distance from the middle of a street to the middle of its sidewalk, and to the middle of a lane.</summary>
-        const float Kerb = 4.35f, Lane = 1.65f;
+        const float Kerb = 4.35f, Lane = 1.35f;
         const float SidewalkY = .12f, RoadY = .02f;
         /// <summary>Beyond this camera distance people and cars are too small to see and none are drawn.</summary>
         const float VisibleDistance = 330;
@@ -369,7 +369,58 @@ namespace Horizonte.Presentation
         /// <summary>Cars at most on the streets and in the car parks of the whole town, and parked at the kerb.</summary>
         const int MaxCars = 40, StreetLimit = 10;
         /// <summary>Metres from the middle of a street to a car parked at its kerb.</summary>
-        const float KerbParking = 3.1f;
+        const float KerbParking = 3.45f;
+
+        /// <summary>
+        /// Car parks drawn in the models of shops, for the people who work there: bays in front, in the model's space
+        /// (front toward -Z), entered nose first from the street; or a ramp down to a car park under the building.
+        /// </summary>
+        sealed class OwnPark
+        {
+            public float[] BayX;
+            public float BayZ;
+            public bool Underground;
+            public int Count => Underground ? 30 : BayX.Length;
+        }
+
+        static readonly float[] SixBays = { -6.25f, -3.75f, -1.25f, 1.25f, 3.75f, 6.25f };
+
+        static readonly Dictionary<string, OwnPark> OwnParks = new Dictionary<string, OwnPark>
+        {
+            ["supermercado"] = new OwnPark { BayX = SixBays, BayZ = -7.35f },
+            ["mercado_municipal"] = new OwnPark { BayX = SixBays, BayZ = -7.35f },
+            ["centro_comercial"] = new OwnPark { Underground = true },
+        };
+
+        /// <summary>The mall's ramp, from the street down under the building, with the height of each point.</summary>
+        static readonly Vector4[] MallRamp =
+        {
+            new Vector4(11.3f, 0, -17.2f), new Vector4(12f, 0, -14.4f), new Vector4(12.5f, -1.1f, -9f), new Vector4(12.5f, -2.4f, -3f),
+        };
+
+        OwnPark Own(int lot)
+        {
+            var def = city.DefAt(lot);
+            return def != null && OwnParks.TryGetValue(def.Model, out var park) ? park : null;
+        }
+
+        /// <summary>A free bay in the building's own car park, if it has one that opens onto a street in front.</summary>
+        int OwnBay(int destination, out int bay)
+        {
+            bay = -1;
+            var park = Own(destination);
+            if (park == null || !Front(destination, out _, out int dir) || dir != (city.Rotation[destination] & 3)) return -1;
+            if (!bays.TryGetValue(destination, out var taken)) bays[destination] = taken = new Mover[park.Count];
+            // Bays nearest the door first.
+            for (int k = 0; k < taken.Length; k++)
+            {
+                int b = park.Underground ? k : (k & 1) == 0 ? taken.Length / 2 + k / 2 : taken.Length / 2 - 1 - k / 2;
+                if (taken[b] != null) continue;
+                bay = b;
+                return destination;
+            }
+            return -1;
+        }
 
         /// <summary>Which bays of each car park are taken.</summary>
         readonly Dictionary<int, Mover[]> bays = new Dictionary<int, Mover[]>();
@@ -400,7 +451,15 @@ namespace Horizonte.Presentation
                 if (w.Held) held++;
                 else if (w.Blocked > 4) stuck++;
             }
-            return $"coches {cars.Count}, encimados {overlaps}; peatones {walkers.Count}, esperando semáforo {held}, atorados {stuck}";
+            string own = "";
+            foreach (var kv in bays)
+                if (Own(kv.Key) != null)
+                {
+                    int n = 0;
+                    foreach (var c in kv.Value) if (c != null) n++;
+                    own += $" {city.DefAt(kv.Key).Model} {n}";
+                }
+            return $"coches {cars.Count}, encimados {overlaps}, en estacionamientos de locales:{own}; peatones {walkers.Count}, esperando semáforo {held}, atorados {stuck}";
         }
         public int TurnedAway { get; private set; }
         float turnedAwayDecay;
@@ -441,7 +500,8 @@ namespace Horizonte.Presentation
                 }
                 // Car parks that were demolished send their cars away.
                 var gone = new List<int>();
-                foreach (var kv in bays) if (!carParks.Contains(kv.Key)) gone.Add(kv.Key);
+                foreach (var kv in bays)
+                    if (!carParks.Contains(kv.Key) && !(city.Anchor[kv.Key] == kv.Key && Own(kv.Key) != null)) gone.Add(kv.Key);
                 foreach (int lot in gone)
                 {
                     foreach (var c in bays[lot]) if (c != null) c.Lot = -1;
@@ -501,14 +561,28 @@ namespace Horizonte.Presentation
             var m = TakeCar(van);
             m.Destination = destination;
             var route = new List<int>();
-            int lot = van ? -1 : FreeCarPark(destination, out m.Bay);
+            int lot = -1;
+            if (!van)
+            {
+                lot = OwnBay(destination, out m.Bay);
+                if (lot < 0) lot = FreeCarPark(destination, out m.Bay);
+            }
             if (lot >= 0 && Front(lot, out int lotRoad, out _) && Route(TunnelRoad, lotRoad, 70, route))
             {
                 m.Lot = lot;
                 bays[lot][m.Bay] = m;
                 TunnelIn(m);
                 AddPath(m, route, Lane, RoadY);
-                IntoBay(m, lot, m.Bay);
+                var own = Own(lot);
+                if (own == null) IntoBay(m, lot, m.Bay);
+                else if (own.Underground) foreach (var r in MallRamp) m.Points.Add(InLot(lot, r));
+                else
+                {
+                    // Pulls up in front of the bay and drives in nose first.
+                    m.Points.Add(InLot(lot, new Vector3(own.BayX[m.Bay], 0, -12.2f)));
+                    m.Points.Add(InLot(lot, new Vector3(own.BayX[m.Bay], 0, own.BayZ - 1.6f)));
+                    m.Points.Add(InLot(lot, new Vector3(own.BayX[m.Bay], 0, own.BayZ)));
+                }
             }
             else if (Route(TunnelRoad, road, 70, route))
             {
@@ -680,11 +754,23 @@ namespace Horizonte.Presentation
             int start;
             if (m.Lot >= 0)
             {
-                var (spot, _) = BuildingFactory.ParkingSpots[m.Bay];
-                m.Points.Add(InLot(m.Lot, new Vector3(spot.x, 0, 0)));
-                m.Reverse.Add(1);
-                m.Points.Add(InLot(m.Lot, Vector3.zero));
-                m.Points.Add(InLot(m.Lot, new Vector3(0, 0, -10.3f)));
+                var own = Own(m.Lot);
+                if (own == null)
+                {
+                    var (spot, _) = BuildingFactory.ParkingSpots[m.Bay];
+                    m.Points.Add(InLot(m.Lot, new Vector3(spot.x, 0, 0)));
+                    m.Reverse.Add(1);
+                    m.Points.Add(InLot(m.Lot, Vector3.zero));
+                    m.Points.Add(InLot(m.Lot, new Vector3(0, 0, -10.3f)));
+                }
+                else if (own.Underground)
+                    for (int k = MallRamp.Length - 2; k >= 0; k--) m.Points.Add(InLot(m.Lot, MallRamp[k]));
+                else
+                {
+                    // Backs out of the bay to the edge of the street.
+                    m.Points.Add(InLot(m.Lot, new Vector3(own.BayX[m.Bay], 0, -11.6f)));
+                    m.Reverse.Add(1);
+                }
                 bays[m.Lot][m.Bay] = null;
                 m.Lot = -1;
                 start = LotRoad(m);
@@ -725,6 +811,16 @@ namespace Horizonte.Presentation
         /// <summary>A driver gets out in the car park and walks to the building.</summary>
         void WalkFrom(Vector3 car, int lot, int destination)
         {
+            if (lot == destination && Own(lot) != null)
+            {
+                // From the building's own car park straight to the door; from under the mall, up inside it.
+                if (Own(lot).Underground || TooFar(car) || !view.Door(destination, out var entrance)) return;
+                var w = SendWalker();
+                w.Points.Add(car + Vector3.up * .05f);
+                w.Points.Add(entrance);
+                Launch(w);
+                return;
+            }
             if (TooFar(car) || !Front(lot, out int lotRoad, out int lotDir) || !Front(destination, out int road, out int dir)) return;
             var route = new List<int>();
             if (!Route(lotRoad, road, 40, route)) return;
@@ -753,6 +849,14 @@ namespace Horizonte.Presentation
         /// <summary>In the evening the driver walks from work back to the car in the car park; null if nobody shows.</summary>
         Mover WalkTo(int from, int lot, Vector3 car)
         {
+            if (lot == from && Own(lot) != null)
+            {
+                if (Own(lot).Underground || TooFar(car) || !view.Door(from, out var entrance)) return null;
+                var w = SendWalker();
+                w.Points.Add(entrance);
+                w.Points.Add(car + Vector3.up * .05f);
+                return Launch(w) ? w : null;
+            }
             if (TooFar(car) || !Front(lot, out int lotRoad, out int lotDir) || !Front(from, out int road, out int dir)) return null;
             var route = new List<int>();
             if (!Route(road, lotRoad, 40, route)) return null;
@@ -1151,8 +1255,9 @@ namespace Horizonte.Presentation
                 m.Stuck = 0;
                 return false;
             }
-            // In the line at the lights: wait however long it takes, never into the car ahead.
-            if (blocker.Held)
+            // In the line at the lights, or behind a car dropping someone off: wait however long it takes, never into
+            // the car ahead.
+            if (blocker.Held || blocker.Trip == Trip.Stopped)
             {
                 queued = true;
                 m.Stuck = 0;
@@ -1163,7 +1268,8 @@ namespace Horizonte.Presentation
             if (m.Stuck > 4)
             {
                 if (m.Stuck > 5.5f) m.Stuck = 0;
-                return Vector3.Distance(blocker.Go.transform.position, p) < 3.2f;
+                // Never closer than a car's length.
+                return Vector3.Distance(blocker.Go.transform.position, p) < 4.8f;
             }
             return true;
         }

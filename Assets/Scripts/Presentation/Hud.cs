@@ -619,7 +619,7 @@ namespace Horizonte.Presentation
             if (c.MissingIntake) alerts.Add("Una estación de bombeo no tiene toma de agua en sus calles: construye una toma a la orilla de un lago o del río.");
             foreach (var lake in c.Lakes)
             {
-                if (lake.Dry && lake.Draw > 0) alerts.Add($"El lago {lake.Id} se secó: sus tomas no dan agua hasta que se recupere.");
+                if (lake.Dry && lake.Intakes > 0) alerts.Add($"El lago {lake.Id} se secó: quita sus tomas para que se vuelva a llenar.");
                 else if (lake.Level < .25f && lake.Draw > lake.Inflow) alerts.Add($"El lago {lake.Id} está al {Mathf.RoundToInt(lake.Level * 100)} % y sigue bajando.");
             }
             if (c.Workers > c.Jobs + 10) alerts.Add($"Faltan empleos: {N(c.Workers - c.Jobs)} personas buscan trabajo.");
@@ -1060,7 +1060,7 @@ namespace Horizonte.Presentation
                 infoTile.color = Tools.CategoryColor(def.Category);
                 infoIcon.sprite = Icons.Get(Tools.Icon(def));
                 infoTitle.text = def.Name;
-                infoSubtitle.text = Tools.CategoryName(def.Category);
+                infoSubtitle.text = def.Legacy ? "Cambió de tamaño · demuélela y vuelve a construirla" : Tools.CategoryName(def.Category);
                 upkeep = def.Upkeep;
                 demolish = $"Demoler  ·  $ {Catalog.BulldozeCost}";
                 var (power, powerColor) = YesNo(c.Powered[a]);

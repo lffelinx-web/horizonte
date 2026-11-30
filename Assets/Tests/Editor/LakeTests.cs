@@ -87,6 +87,11 @@ namespace Horizonte.Tests
             Assert.AreEqual(0, city.IntakeYield(city.Index(15, 9)));
             Assert.IsFalse(city.Covered(tower, Service.Water));
 
+            // While the intake is on its shore it stays dry.
+            city.StepDays(20);
+            Assert.IsTrue(lake.Dry);
+            Assert.AreEqual(0, city.IntakeYield(city.Index(15, 9)));
+
             // Left alone, it fills up again.
             city.Bulldoze(15, 9);
             city.StepDays(12);

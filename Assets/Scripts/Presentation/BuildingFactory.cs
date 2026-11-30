@@ -31,12 +31,12 @@ namespace Horizonte.Presentation
             foreach (var list in models.Values) list.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
         }
 
-        public bool HasModel(BuildingDef def) => models.ContainsKey(def.Model);
+        public bool HasModel(BuildingDef def) => models.ContainsKey(def.Look ?? def.Model);
 
         public GameObject Create(BuildingDef def, int rotation, uint seed)
         {
             GameObject go;
-            if (models.TryGetValue(def.Model, out var list))
+            if (models.TryGetValue(def.Look ?? def.Model, out var list))
             {
                 go = Object.Instantiate(list[(int)(seed % (uint)list.Count)]);
             }
@@ -49,7 +49,37 @@ namespace Horizonte.Presentation
             }
             go.name = def.Model;
             go.transform.localRotation = Quaternion.Euler(0, rotation * 90, 0);
+            go.transform.localScale *= def.LookScale;
+            Animate(go, def.Look ?? def.Model);
             return go;
+        }
+
+        /// <summary>What moves on a building: wind rotors turning, smoke from the stacks, steam from the vents.</summary>
+        static void Animate(GameObject go, string model)
+        {
+            foreach (Transform child in go.transform)
+                if (child.name.StartsWith("rotor_"))
+                {
+                    go.AddComponent<Spinner>();
+                    break;
+                }
+            if (model == "central_termoelectrica")
+            {
+                var smoke = go.AddComponent<Plume>();
+                smoke.Mouths = new[] { new Vector3(3.42f, 23f, 8.15f), new Vector3(7.12f, 23f, 8.15f) };
+                smoke.Colour = new Color(.62f, .62f, .64f);
+                smoke.Size = 3f;
+                smoke.Opacity = .8f;
+            }
+            else if (model == "central_geotermica")
+            {
+                var steam = go.AddComponent<Plume>();
+                steam.Mouths = new[] { new Vector3(-4.65f, 12.5f, 5.58f), new Vector3(-2.1f, 13.8f, 5.6f) };
+                steam.Colour = new Color(.96f, .97f, .98f);
+                steam.Size = 3f;
+                steam.Life = 5f;
+                steam.Opacity = .85f;
+            }
         }
 
         static Material[] Materials(BuildingDef def)
