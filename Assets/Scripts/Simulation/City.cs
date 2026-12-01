@@ -335,8 +335,57 @@ namespace Horizonte.Simulation
             return true;
         }
 
+        /// <summary>
+        /// Two streets laid side by side make one four-lane avenue: each is a carriageway one way, with two lanes and a
+        /// median between them. Returns the side (0 south, 1 west, 2 north, 3 east) of the other carriageway, or -1.
+        /// They pair when both run on together. Where they do not both go on both ways (an end, or a street widening into
+        /// the avenue) no street may leave either sideways: otherwise they are two streets ending on a cross street.
+        /// </summary>
+        public int AvenueTwin(int x, int y)
+        {
+            if (!IsRoad(x, y) || DefAt(Index(x, y)).Bridge) return -1;
+            for (int d = 0; d < 4; d++)
+            {
+                int ux = x + DX[d], uy = y + DY[d];
+                if (!IsRoad(ux, uy) || DefAt(Index(ux, uy)).Bridge) continue;
+                int a = (d + 1) & 3, b = (d + 3) & 3, o = (d + 2) & 3;
+                bool ta = IsRoad(x + DX[a], y + DY[a]), tb = IsRoad(x + DX[b], y + DY[b]);
+                bool ua = IsRoad(ux + DX[a], uy + DY[a]), ub = IsRoad(ux + DX[b], uy + DY[b]);
+                // They have to run on together at least one way.
+                if (!(ta && ua) && !(tb && ub)) continue;
+                // Along the whole avenue cross streets may meet it; at its ends (and where a street widens into it)
+                // nothing may leave sideways.
+                bool body = ta && tb && ua && ub;
+                if (!body && (IsRoad(x + DX[o], y + DY[o]) || IsRoad(ux + DX[d], uy + DY[d]))) continue;
+                return d;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// A street tile where streets cross or meet: three or more streets around it, not counting the other
+        /// carriageway of its avenue; on an avenue, both carriageways where a cross street meets either.
+        /// </summary>
+        public bool IsJunction(int x, int y)
+        {
+            if (!IsRoad(x, y)) return false;
+            int twin = AvenueTwin(x, y);
+            if (twin < 0)
+            {
+                int links = 0;
+                for (int d = 0; d < 4; d++) if (IsRoad(x + DX[d], y + DY[d])) links++;
+                return links >= 3;
+            }
+            int o = (twin + 2) & 3;
+            return IsRoad(x + DX[o], y + DY[o]) || IsRoad(x + 2 * DX[twin], y + 2 * DY[twin]);
+        }
+
         void RefreshRoadNeighbours(int x, int y)
         {
+            // Avenues and junctions depend on streets two tiles away.
+            for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+                if (IsRoad(x + dx, y + dy)) MarkChanged(Index(x + dx, y + dy));
             // Road pieces change shape with their neighbours, and buildings turn to face new roads.
             for (int d = 0; d < 4; d++)
             {
@@ -365,20 +414,50 @@ namespace Horizonte.Simulation
         /// Side of the footprint that touches a road, south first, or -1. A rectangular building may only face along
         /// its front and back: south or north when it lies along, west or east when it lies across.
         /// </summary>
-        int FrontRoad(int x, int y, int w, int h, bool? across = null)
+        int FrontRoad(int x, int y, int w, int h, bool? across = null, int prefer = -1)
         {
             bool ns = across != true, we = across != false;
-            if (ns) for (int k = 0; k < w; k++) if (IsRoad(x + k, y - 1)) return 0;
-            if (we) for (int k = 0; k < h; k++) if (IsRoad(x - 1, y + k)) return 1;
-            if (ns) for (int k = 0; k < w; k++) if (IsRoad(x + k, y + h)) return 2;
-            if (we) for (int k = 0; k < h; k++) if (IsRoad(x + w, y + k)) return 3;
-            return -1;
+            int best = -1, bestScore = 0;
+            for (int d = 0; d < 4; d++)
+            {
+                if ((d & 1) == 0 ? !ns : !we) continue;
+                int score = RoadAlong(x, y, w, h, d);
+                if (score > bestScore || (score == bestScore && score > 0 && d == prefer))
+                {
+                    best = d;
+                    bestScore = score;
+                }
+            }
+            return best;
         }
 
-        /// <summary>Which way a building turns: toward a road it touches, keeping its current way if there is none.</summary>
+        /// <summary>
+        /// How much street runs along one side of a footprint: each tile of street next to it counts, an avenue's
+        /// (or a street doubled into one) twice, so a building looks onto the main street rather than one that only
+        /// touches its corner.
+        /// </summary>
+        int RoadAlong(int x, int y, int w, int h, int side)
+        {
+            int n = (side & 1) == 0 ? w : h, score = 0;
+            for (int k = 0; k < n; k++)
+            {
+                int tx = side == 0 || side == 2 ? x + k : side == 1 ? x - 1 : x + w;
+                int ty = side == 1 || side == 3 ? y + k : side == 0 ? y - 1 : y + h;
+                if (!IsRoad(tx, ty)) continue;
+                score += 2;
+                var def = DefAt(Index(tx, ty));
+                bool wide = def != null && def.Model == "avenida";
+                // A second street right behind this one makes a four-lane avenue.
+                int bx = tx + DX[side], by = ty + DY[side];
+                if (wide || IsRoad(bx, by)) score += 2;
+            }
+            return score;
+        }
+
+        /// <summary>Which way a building turns: toward the street it touches most, keeping its current way if there is none.</summary>
         byte Facing(int x, int y, int w, int h, bool rectangular, bool across)
         {
-            int side = FrontRoad(x, y, w, h, rectangular ? across : (bool?)null);
+            int side = FrontRoad(x, y, w, h, rectangular ? across : (bool?)null, Rotation[Index(x, y)]);
             if (side >= 0) return (byte)side;
             byte current = Rotation[Index(x, y)];
             if (!rectangular) return current;
@@ -437,10 +516,14 @@ namespace Horizonte.Simulation
         public readonly List<int> Felling = new List<int>();
 
         /// <summary>Lumberjacks the city has: one at first, more as it grows.</summary>
-        public int Lumberjacks => Population >= 300 ? 5 : Population >= 150 ? 4 : Population >= 80 ? 3 : Population >= 30 ? 2 : 1;
+        public int Lumberjacks => Population >= 300 ? Math.Min(MaxLumberjacks, 5 + (Population - 300) / 1000) : Population >= 150 ? 4 : Population >= 80 ? 3 : Population >= 30 ? 2 : 1;
 
-        /// <summary>Population that brings the next lumberjack, or 0 when there are already five.</summary>
-        public int NextLumberjackAt => Population < 30 ? 30 : Population < 80 ? 80 : Population < 150 ? 150 : Population < 300 ? 300 : 0;
+        /// <summary>After the first five (at 300 people), one more every thousand people, up to this many.</summary>
+        public const int MaxLumberjacks = 12;
+
+        /// <summary>Population that brings the next lumberjack, or 0 when there are already all of them.</summary>
+        public int NextLumberjackAt => Population < 30 ? 30 : Population < 80 ? 80 : Population < 150 ? 150 : Population < 300 ? 300
+            : Lumberjacks >= MaxLumberjacks ? 0 : 300 + (Lumberjacks - 4) * 1000;
 
         /// <summary>Marks a tree of the reserve for the lumberjack of a forest station in reach.</summary>
         public FellResult MarkTree(int x, int y)
@@ -454,8 +537,7 @@ namespace Horizonte.Simulation
                 any = true;
                 if (Distance(s, i) <= DefAt(s).LumberReach)
                 {
-                    // One tile per lumberjack at a time.
-                    if (Marked.Count + Felling.Count >= Lumberjacks) return FellResult.Busy;
+                    // Any number of tiles can wait; the lumberjacks take them in the order they were marked.
                     Marked.Add(i);
                     return FellResult.Ok;
                 }

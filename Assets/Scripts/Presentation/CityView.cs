@@ -443,7 +443,9 @@ namespace Horizonte.Presentation
             float x1 = x0 + TileSize, z1 = z0 + TileSize;
             float mx = x0 + TileSize * .5f, mz = z0 + TileSize * .5f;
             bool s = RoadLinks(x, y, 0), w = RoadLinks(x, y, 1), n = RoadLinks(x, y, 2), e = RoadLinks(x, y, 3);
-            int links = (s ? 1 : 0) + (w ? 1 : 0) + (n ? 1 : 0) + (e ? 1 : 0);
+            // The other carriageway of a four-lane avenue, if this street was laid beside another.
+            int twin = city.AvenueTwin(x, y);
+            bool junction = city.IsJunction(x, y);
 
             // Asphalt: the centre square plus an arm to each linked side.
             builder.Flat(SAsphalt, x0 + curb, z0 + curb, x1 - curb, z1 - curb, .02f);
@@ -453,20 +455,67 @@ namespace Horizonte.Presentation
             if (e) builder.Flat(SAsphalt, x1 - curb, z0 + curb, x1, z1 - curb, .02f);
 
             // Raised sidewalks in the corners, rounded where two streets meet, and along every side without a link.
-            Corner(x0, z0, curb, sidewalkHeight, 0, s && w);
-            Corner(x1, z0, curb, sidewalkHeight, 1, s && e);
-            Corner(x1, z1, curb, sidewalkHeight, 2, n && e);
-            Corner(x0, z1, curb, sidewalkHeight, 3, n && w);
+            // Toward the other carriageway the road runs on: asphalt in the corner, or a straight sidewalk across
+            // where the avenue ends.
+            void Quarter(float cx, float cz, int q, bool a, int sideA, bool b, int sideB)
+            {
+                if (twin == sideA || twin == sideB)
+                {
+                    bool other = twin == sideA ? b : a;
+                    if (other)
+                    {
+                        float qx0 = Mathf.Min(cx, cx + (q == 0 || q == 3 ? curb : -curb)), qx1 = Mathf.Max(cx, cx + (q == 0 || q == 3 ? curb : -curb));
+                        float qz0 = Mathf.Min(cz, cz + (q <= 1 ? curb : -curb)), qz1 = Mathf.Max(cz, cz + (q <= 1 ? curb : -curb));
+                        builder.Flat(SAsphalt, qx0, qz0, qx1, qz1, .02f);
+                    }
+                    else Corner(cx, cz, curb, sidewalkHeight, q, false);
+                    return;
+                }
+                Corner(cx, cz, curb, sidewalkHeight, q, a && b);
+            }
+            Quarter(x0, z0, 0, s, 0, w, 1);
+            Quarter(x1, z0, 1, s, 0, e, 3);
+            Quarter(x1, z1, 2, n, 2, e, 3);
+            Quarter(x0, z1, 3, n, 2, w, 1);
             if (!s) Sidewalk(x0 + curb, z0, x1 - curb, z0 + curb, sidewalkHeight);
             if (!n) Sidewalk(x0 + curb, z1 - curb, x1 - curb, z1, sidewalkHeight);
             if (!w) Sidewalk(x0, z0 + curb, x0 + curb, z1 - curb, sidewalkHeight);
             if (!e) Sidewalk(x1 - curb, z0 + curb, x1, z1 - curb, sidewalkHeight);
 
-            StreetFurniture(x, y, x0, z0, s, w, n, e, curb, sidewalkHeight);
-            if (links >= 3) Crossings(mx, mz, s, w, n, e);
+            // From here on the other carriageway is not a street leaving this one.
+            if (twin == 0) s = false;
+            if (twin == 1) w = false;
+            if (twin == 2) n = false;
+            if (twin == 3) e = false;
+            int links = (s ? 1 : 0) + (w ? 1 : 0) + (n ? 1 : 0) + (e ? 1 : 0);
+            StreetFurniture(x, y, x0, z0, s, w, n, e, curb, sidewalkHeight, twin);
+            if (junction) Crossings(mx, mz, s, w, n, e);
+
+            if (twin >= 0)
+            {
+                if (junction) return;
+                // Two lanes this way, split by a dashed line, and a planted median along the other carriageway.
+                bool northSouth = twin == 1 || twin == 3;
+                float from = northSouth ? (s ? z0 : z0 + curb) : (w ? x0 : x0 + curb);
+                float to = northSouth ? (n ? z1 : z1 - curb) : (e ? x1 : x1 - curb);
+                const float median = .55f;
+                if (northSouth)
+                {
+                    float edge = twin == 3 ? x1 - median * .5f : x0 + median * .5f;
+                    builder.Box(SYard, new Vector3(edge, 0, (from + to) * .5f), new Vector3(median, .18f, to - from));
+                    for (float z = from + .3f; z + 1.4f <= to + .01f; z += 2.8f) builder.Flat(SLine, mx - lineWidth, z, mx + lineWidth, z + 1.4f, .04f);
+                }
+                else
+                {
+                    float edge = twin == 2 ? z1 - median * .5f : z0 + median * .5f;
+                    builder.Box(SYard, new Vector3((from + to) * .5f, 0, edge), new Vector3(to - from, .18f, median));
+                    for (float xx = from + .3f; xx + 1.4f <= to + .01f; xx += 2.8f) builder.Flat(SLine, xx, mz - lineWidth, xx + 1.4f, mz + lineWidth, .04f);
+                }
+                return;
+            }
 
             // Dashed centre lines; none inside junctions. Avenues get a planted median instead.
-            if (links > 2) return;
+            if (junction || links > 2) return;
             if (avenue)
             {
                 if (s || n || links == 0) builder.Box(SYard, new Vector3(mx, 0, (s ? z0 : mz - .6f) * .5f + (n ? z1 : mz + .6f) * .5f), new Vector3(1.2f, .18f, (n ? z1 : mz + .6f) - (s ? z0 : mz - .6f)));
@@ -491,7 +540,7 @@ namespace Horizonte.Presentation
         /// Along straight stretches, a street lamp every other tile on one side and a small tree on the other,
         /// alternating so the street reads as a lived-in place.
         /// </summary>
-        void StreetFurniture(int x, int y, float x0, float z0, bool s, bool w, bool n, bool e, float curb, float h)
+        void StreetFurniture(int x, int y, float x0, float z0, bool s, bool w, bool n, bool e, float curb, float h, int twin = -1)
         {
             bool northSouth = (s || n) && !w && !e, eastWest = (w || e) && !s && !n;
             if (!northSouth && !eastWest) return;
@@ -499,6 +548,18 @@ namespace Horizonte.Presentation
             int step = northSouth ? y : x;
             // Lamp on one sidewalk, tree on the opposite one, swapping every tile.
             bool lamp = (step & 1) == 0;
+            // An avenue's carriageway has its only sidewalk on the outside: lamp and tree take turns on it.
+            if (twin >= 0)
+            {
+                // The outer sidewalk: west or south unless the other carriageway is that way.
+                bool near = northSouth ? twin != 1 : twin != 0;
+                float o = near ? side : TileSize - side;
+                var toward = northSouth ? (near ? Vector3.right : Vector3.left) : (near ? Vector3.forward : Vector3.back);
+                var at = northSouth ? new Vector3(x0 + o, h, z0 + mid) : new Vector3(x0 + mid, h, z0 + o);
+                if (lamp) Lamp(at, toward);
+                else StreetTree(at, Hash(x, y));
+                return;
+            }
             if (northSouth)
             {
                 if (lamp) Lamp(new Vector3(x0 + side, h, z0 + mid), Vector3.right);
@@ -776,6 +837,28 @@ namespace Horizonte.Presentation
 
         // ---------------------------------------------------------------- buildings
 
+        /// <summary>
+        /// Whether the river runs along the right of a building seen from its front, and not along its left: the
+        /// hydroelectric plant then takes its mirrored model, with the intake on that side.
+        /// </summary>
+        bool RiverOnRight(int anchor, int w, int h)
+        {
+            int r = city.Rotation[anchor] & 3;
+            return WaterAlong(anchor, w, h, (r + 3) & 3) && !WaterAlong(anchor, w, h, (r + 1) & 3);
+        }
+
+        bool WaterAlong(int anchor, int w, int h, int side)
+        {
+            int x = anchor % city.Width, y = anchor / city.Width, n = (side & 1) == 0 ? w : h;
+            for (int k = 0; k < n; k++)
+            {
+                int tx = side == 0 || side == 2 ? x + k : side == 1 ? x - 1 : x + w;
+                int ty = side == 1 || side == 3 ? y + k : side == 0 ? y - 1 : y + h;
+                if (city.InBounds(tx, ty) && city.Terrain[city.Index(tx, ty)] == Simulation.Terrain.Water) return true;
+            }
+            return false;
+        }
+
         void RefreshBuilding(int i)
         {
             if (buildings.TryGetValue(i, out var old))
@@ -791,7 +874,7 @@ namespace Horizonte.Presentation
             var def = city.DefAt(i);
             if (def == null || def.IsRoad || city.Anchor[i] != i) return;
             var (w, h) = city.Size(i);
-            var go = factory.Create(def, city.Rotation[i], Hash(i % city.Width, i / city.Width));
+            var go = factory.Create(def, city.Rotation[i], Hash(i % city.Width, i / city.Width), def.Model == "central_hidroelectrica" && RiverOnRight(i, w, h));
             if (go == null) return;
             int x = i % city.Width, y = i / city.Width;
             go.transform.SetParent(buildingRoot, false);

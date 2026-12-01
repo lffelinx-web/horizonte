@@ -103,10 +103,7 @@ namespace Horizonte.Presentation
             for (int i = 0; i < city.Building.Length; i++)
             {
                 int x = i % city.Width, y = i / city.Width;
-                if (!city.IsRoad(x, y)) continue;
-                int links = 0;
-                for (int d = 0; d < 4; d++) if (city.IsRoad(x + City.DX[d], y + City.DY[d])) links++;
-                if (links >= 3) now.Add(i);
+                if (city.IsJunction(x, y)) now.Add(i);
             }
             var gone = new List<int>();
             foreach (var kv in junctions) if (!now.Contains(kv.Key)) gone.Add(kv.Key);
@@ -125,20 +122,35 @@ namespace Horizonte.Presentation
 
         int Arms(int i)
         {
-            int x = i % city.Width, y = i / city.Width, n = 0;
-            for (int d = 0; d < 4; d++) if (city.IsRoad(x + City.DX[d], y + City.DY[d])) n++;
+            int x = i % city.Width, y = i / city.Width, n = 0, twin = city.AvenueTwin(x, y);
+            for (int d = 0; d < 4; d++) if (Arm(x, y, d, twin)) n++;
             return n;
+        }
+
+        /// <summary>
+        /// Whether traffic comes into a junction from this side and so has a light. On an avenue's carriageway, not
+        /// from the median, nor along the avenue from the way that drives on the other half.
+        /// </summary>
+        bool Arm(int x, int y, int d, int twin)
+        {
+            if (!city.IsRoad(x + City.DX[d], y + City.DY[d])) return false;
+            if (twin < 0) return true;
+            return d != twin && twin != ((d + 3) & 3);
         }
 
         Junction Build(int i)
         {
-            int x = i % city.Width, y = i / city.Width;
-            var j = new Junction { Go = new GameObject("Semáforos"), Offset = CityView.Hash(x, y) % 1000 / 1000f * Cycle };
+            int x = i % city.Width, y = i / city.Width, twin = city.AvenueTwin(x, y);
+            // Both halves of an avenue change together: the timing of whichever comes first.
+            int key = i;
+            if (twin >= 0) key = Mathf.Min(i, city.Index(x + City.DX[twin], y + City.DY[twin]));
+            var j = new Junction { Go = new GameObject("Semáforos"), Offset = CityView.Hash(key % city.Width, key / city.Width) % 1000 / 1000f * Cycle };
             j.Go.transform.SetParent(transform, false);
             var centre = CityView.TileCentre(x, y);
             for (int d = 0; d < 4; d++)
             {
-                if (!city.IsRoad(x + City.DX[d], y + City.DY[d])) continue;
+                // No light on the median: cars from the other half are already in the junction.
+                if (!Arm(x, y, d, twin)) continue;
                 // Cars come in from this arm; the post stands on their right-hand corner, facing them.
                 var toward = new Vector3(City.DX[d], 0, City.DY[d]);
                 var travel = -toward;

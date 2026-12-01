@@ -264,7 +264,14 @@ namespace Horizonte.Simulation
             hydro.NeedsWater = true;
             hydro.Summary = "900 MW · junto al río";
             Plant("sistema_baterias", "Sistema de baterías", 4000, 50, 2, 2, 1, 100, 6, 1000);
-            Plant("central_nuclear", "Central nuclear", 60000, 1500, 2, 2, 4, 3000, 20, 8000, -30, 8);
+            var nuclear = Plant("central_nuclear", "Central nuclear", 60000, 1500, 3, 3, 4, 3000, 20, 8000, -30, 8);
+            nuclear.Summary = "3 000 MW · sus torres solo echan vapor de agua";
+            var oldNuclear = Plant("central_nuclear_2x2", "Central nuclear", 60000, 1500, 2, 2, 4, 3000, 20, 8000, -30, 8);
+            oldNuclear.Look = nuclear.Model;
+            oldNuclear.LookScale = 2 / 3f;
+            oldNuclear.Legacy = true;
+            oldNuclear.Summary = "Modelo anterior: demuélela y vuelve a construirla para el modelo nuevo";
+            legacyOf[nuclear.Model] = oldNuclear;
             Plant("red_inteligente", "Centro de red inteligente", 15000, 300, 2, 2, 3, 300, 16, 4000);
 
             // Water, sanitation and waste.

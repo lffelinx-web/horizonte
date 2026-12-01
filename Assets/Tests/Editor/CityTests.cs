@@ -268,6 +268,38 @@ namespace Horizonte.Tests
         }
 
         [Test]
+        public void TwoStreetsSideBySideMakeAnAvenue()
+        {
+            var city = Flat();
+            // A street from the east widening into an avenue, crossed by a street, ending on a street running north.
+            city.PlaceMany(Catalog.Road, City.Line(5, 10, 20, 10), out _);
+            city.PlaceMany(Catalog.Road, City.Line(5, 9, 15, 9), out _);
+            city.PlaceMany(Catalog.Road, City.Line(10, 3, 10, 8), out _);
+            city.PlaceMany(Catalog.Road, City.Line(4, 5, 4, 15), out _);
+            Assert.AreEqual(0, city.AvenueTwin(12, 10), "the north half pairs with the south one");
+            Assert.AreEqual(2, city.AvenueTwin(12, 9));
+            Assert.IsFalse(city.IsJunction(12, 10), "no junction along the avenue");
+            Assert.AreEqual(0, city.AvenueTwin(15, 10), "where the street widens");
+            Assert.IsFalse(city.IsJunction(15, 10));
+            Assert.IsTrue(city.IsJunction(10, 9), "the cross street meets the south half");
+            Assert.IsTrue(city.IsJunction(10, 10), "and the north half crosses with it");
+            Assert.IsTrue(city.IsJunction(4, 10), "the avenue ends on a street");
+            Assert.AreEqual(-1, city.AvenueTwin(4, 10));
+            Assert.AreEqual(-1, city.AvenueTwin(18, 10), "a single street");
+        }
+
+        [Test]
+        public void BuildingsFaceTheStreetTheyTouchMost()
+        {
+            var city = new City(30, 30, 7) { Money = 1_000_000, IgnoreRequirements = true };
+            // A street along the whole north side, and one that only reaches the south-west corner.
+            city.PlaceMany(Catalog.Road, City.Line(5, 14, 12, 14), out _);
+            city.PlaceMany(Catalog.Road, City.Line(9, 6, 9, 10), out _);
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("hospital_general"), 9, 11));
+            Assert.AreEqual(2, city.Rotation[city.Index(9, 11)], "faces north, onto the street along its whole side");
+        }
+
+        [Test]
         public void RectangularBuildingsTurnToFaceAStreetRunningNorth()
         {
             var city = Flat();
@@ -408,11 +440,12 @@ namespace Horizonte.Tests
             Assert.AreEqual(FellResult.Ok, city.MarkTree(9, 15));
             Assert.AreEqual(FellResult.AlreadyMarked, city.MarkTree(9, 15));
             Assert.AreEqual(1, city.Lumberjacks);
-            Assert.AreEqual(FellResult.Busy, city.MarkTree(10, 15), "one lumberjack, one tile at a time");
+            Assert.AreEqual(FellResult.Ok, city.MarkTree(10, 15), "more tiles wait in line for the lumberjack");
             Assert.AreEqual(FellResult.TooFar, city.MarkTree(8, 29));
             Assert.AreEqual(FellResult.NotATree, city.MarkTree(5, 5));
             int tree = city.TakeMarked(station);
-            Assert.AreEqual(city.Index(9, 15), tree);
+            Assert.AreEqual(city.Index(9, 15), tree, "in the order they were marked");
+            Assert.AreEqual(city.Index(10, 15), city.TakeMarked(station));
             Assert.AreEqual(-1, city.TakeMarked(station));
             int wood = city.Wood;
             Assert.IsTrue(city.FellTree(tree));

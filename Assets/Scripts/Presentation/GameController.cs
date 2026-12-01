@@ -446,8 +446,11 @@ namespace Horizonte.Presentation
 
                 // Health care up close by day, textures and see-through glass.
                 Hud.HideInfo();
-                foreach (var model in new[] { "toma_agua", "consultorio", "clinica", "urgencias", "hospital_general", "laboratorio", "tienda_abarrotes", "mercado_municipal", "supermercado", "restaurante", "centro_comercial", "edificio_oficinas", "torre_corporativa", "centro_financiero", "central_termoelectrica", "planta_solar", "parque_eolico", "central_geotermica" })
-                    yield return CloseUp(folder, $"captura_{model}.png", i => City.DefAt(i)?.Model == model && City.Anchor[i] == i, model == "consultorio" ? 38 : model == "toma_agua" ? 60 : model == "tienda_abarrotes" ? 40 : model == "torre_corporativa" || model == "centro_financiero" ? 120 : model == "central_termoelectrica" ? 100 : 70);
+                foreach (var model in new[] { "toma_agua", "consultorio", "clinica", "urgencias", "hospital_general", "laboratorio", "tienda_abarrotes", "mercado_municipal", "supermercado", "restaurante", "centro_comercial", "edificio_oficinas", "torre_corporativa", "centro_financiero", "central_termoelectrica", "planta_solar", "parque_eolico", "central_geotermica", "sistema_baterias", "central_nuclear" })
+                    yield return CloseUp(folder, $"captura_{model}.png", i => City.DefAt(i)?.Model == model && City.Anchor[i] == i, model == "consultorio" ? 38 : model == "toma_agua" ? 60 : model == "tienda_abarrotes" ? 40 : model == "torre_corporativa" || model == "centro_financiero" ? 120 : model == "central_termoelectrica" || model == "central_nuclear" ? 100 : 70);
+                // A street widening into a four-lane avenue, and the avenue meeting a cross street.
+                yield return CloseUp(folder, "captura_avenida.png", i => City.AvenueTwin(i % City.Width, i / City.Width) == 0 && City.AvenueTwin(i % City.Width + 3, i / City.Width) == 0, 60);
+                yield return CloseUp(folder, "captura_avenida_cruce.png", i => City.AvenueTwin(i % City.Width, i / City.Width) == 0 && City.IsJunction(i % City.Width + 2, i / City.Width), 55);
 
                 // The big lake drawn down to a third: the shore dried out, the middle still under water.
                 if (City.Lakes.Count > 0)

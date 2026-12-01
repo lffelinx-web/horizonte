@@ -22,9 +22,11 @@ namespace Horizonte.Presentation
             Road(city, City.Line(cx - 22, cy - 10, cx - 18, cy - 10));
             // From the end of the highway out of the tunnel to the town.
             Road(city, City.Line(CityGenerator.EntranceEnd(city.Width), cy, cx - 18, cy));
+            // Doubled into a four-lane avenue for its last stretch into town.
+            Road(city, City.Line(cx - 30, cy - 1, cx - 19, cy - 1));
             Try(city, "central_termoelectrica", cx - 21, cy + 1);
             // Clean power along the street in from the highway.
-            foreach (var model in new[] { "planta_solar", "parque_eolico", "central_geotermica" })
+            foreach (var model in new[] { "planta_solar", "parque_eolico", "central_geotermica", "sistema_baterias", "central_nuclear" })
                 FirstFree(city, model, cx - 40, cy + 1, cx - 22, cy + 1);
 
             // Industry to the south, then shops, then homes; services spread among them.
@@ -105,7 +107,15 @@ namespace Horizonte.Presentation
                     x = 1;
                     Road(city, City.Line(0, street, city.Width - 1, street));
                 }
-                if (def.NeedsWater)
+                // The hydroelectric plant shows its mirrored version, with the river on its right.
+                if (def.Model == "central_hidroelectrica")
+                {
+                    for (int k = 0; k < def.Height; k++) city.Terrain[city.Index(x + def.Width, street + 1 + k)] = Terrain.Water;
+                    city.Place(def.Id, x, street + 1);
+                    x += def.Width + 2;
+                    continue;
+                }
+                else if (def.NeedsWater)
                     for (int k = 0; k < def.Width; k++) city.Terrain[city.Index(x + k, street + 1 + def.Height)] = Terrain.Water;
                 city.Place(def.Id, x, street + 1);
                 x += def.Width + 1;

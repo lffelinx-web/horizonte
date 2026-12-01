@@ -590,9 +590,13 @@ namespace Horizonte.Presentation
                 // wherever the kerb is free; with no room at the kerb it stops in its lane just long enough.
                 int stop = -1, side = 0;
                 bool room = van || kerb.Count < StreetLimit;
+                var kept = new List<int>(Carriageways(route));
+                route.Clear();
+                route.AddRange(kept);
                 for (int j = route.Count - 1; j >= Mathf.Max(1, route.Count - 4); j--)
                 {
-                    if (Junction(route[j])) continue;
+                    // Never in a junction, nor on the half of an avenue for the other way (its kerb is the median).
+                    if (Junction(route[j]) || AgainstTheWay(route[j], Step(route[j - 1], route[j]))) continue;
                     if (stop < 0) stop = j;
                     int s = KerbSideOf(Step(route[j - 1], route[j]));
                     if (!room || kerb.Contains((route[j], s))) continue;
@@ -1207,17 +1211,28 @@ namespace Horizonte.Presentation
                 if (Back(k))
                 {
                     // Round the end of the street on the same sidewalk.
-                    m.Points.Add(c + Right(a) * s * Kerb);
+                    m.Points.Add(Outer(route[k], c, c + Right(a) * s * Kerb));
                     s = -s;
                     continue;
                 }
-                m.Points.Add(c + (a == b ? Right(a) : Right(a) + Right(b)) * s * Kerb);
+                m.Points.Add(Outer(route[k], c, c + (a == b ? Right(a) : Right(a) + Right(b)) * s * Kerb));
                 if (k != crossAt) continue;
                 // Over the zebra crossing on the street ahead, to the other sidewalk.
-                m.Points.Add(c + Right(b) * s * Kerb + Dir(b) * CityView.CrossingLine);
-                m.Points.Add(c - Right(b) * s * Kerb + Dir(b) * CityView.CrossingLine);
+                m.Points.Add(Outer(route[k], c, c + Right(b) * s * Kerb + Dir(b) * CityView.CrossingLine));
+                m.Points.Add(Outer(route[k], c, c - Right(b) * s * Kerb + Dir(b) * CityView.CrossingLine));
                 s = -s;
             }
+        }
+
+        /// <summary>
+        /// A point on the sidewalk of a street tile; on an avenue's carriageway the side toward the median has none, so
+        /// that point moves to the sidewalk on the far side of the other carriageway.
+        /// </summary>
+        Vector3 Outer(int tile, Vector3 centre, Vector3 point)
+        {
+            int twin = city.AvenueTwin(tile % city.Width, tile / city.Width);
+            if (twin < 0 || Vector3.Dot(point - centre, Dir(twin)) < .5f) return point;
+            return point + Dir(twin) * CityView.TileSize;
         }
 
         /// <summary>Metres before the middle of a junction where cars stop on red: just short of its edge.</summary>
@@ -1377,13 +1392,63 @@ namespace Horizonte.Presentation
             return false;
         }
 
-        /// <summary>A street tile where three or four streets meet; its crossings are painted.</summary>
-        bool Junction(int i)
+        /// <summary>A street tile where streets meet; its crossings are painted.</summary>
+        bool Junction(int i) => city.IsJunction(i % city.Width, i / city.Width);
+
+        /// <summary>Metres to the left of the middle of an avenue's carriageway where its inner lane runs, beside the median.</summary>
+        const float InnerLane = 2.6f;
+
+        /// <summary>
+        /// The carriageway a car going this way keeps to on a four-lane avenue: the half on its right. The tile itself
+        /// on an ordinary street.
+        /// </summary>
+        int Carriageway(int tile, int dir)
         {
-            int x = i % city.Width, y = i / city.Width, links = 0;
-            for (int d = 0; d < 4; d++) if (city.IsRoad(x + City.DX[d], y + City.DY[d])) links++;
-            return links >= 3;
+            int x = tile % city.Width, y = tile / city.Width;
+            int twin = city.AvenueTwin(x, y);
+            if (twin < 0 || (twin & 1) == (dir & 1)) return tile;
+            // The other half is on the right: this one is for the traffic the other way.
+            return twin == ((dir + 1) & 3) ? city.Index(x + City.DX[twin], y + City.DY[twin]) : tile;
         }
+
+        /// <summary>
+        /// A route with every straight stretch along an avenue moved onto the carriageway for its way, joined with a
+        /// sideways step where it changes half (turning in, turning off, leaving a door on the other side). Its first and
+        /// last tiles stay: they are where the car starts and stops.
+        /// </summary>
+        List<int> Carriageways(List<int> route)
+        {
+            if (route.Count < 3) return route;
+            var result = new List<int>(route.Count + 4) { route[0] };
+            for (int k = 1; k < route.Count; k++)
+            {
+                int tile = route[k];
+                if (k < route.Count - 1)
+                {
+                    int a = Step(route[k - 1], route[k]), b = Step(route[k], route[k + 1]);
+                    if (a == b) tile = Carriageway(tile, a);
+                }
+                int last = result[result.Count - 1];
+                if (tile == last) continue;
+                if (!Adjacent(last, tile))
+                {
+                    int lx = last % city.Width, ly = last / city.Width, tx = tile % city.Width, ty = tile / city.Width;
+                    if (System.Math.Abs(lx - tx) == 1 && System.Math.Abs(ly - ty) == 1 && city.IsRoad(lx, ty)) result.Add(city.Index(lx, ty));
+                    else if (System.Math.Abs(lx - tx) == 1 && System.Math.Abs(ly - ty) == 1 && city.IsRoad(tx, ly)) result.Add(city.Index(tx, ly));
+                    else tile = route[k];
+                    last = result[result.Count - 1];
+                    if (tile == last) continue;
+                    if (!Adjacent(last, tile)) return route;
+                }
+                result.Add(tile);
+            }
+            return result;
+        }
+
+        bool Adjacent(int a, int b) => System.Math.Abs(a % city.Width - b % city.Width) + System.Math.Abs(a / city.Width - b / city.Width) == 1;
+
+        /// <summary>Whether a car going this way on this tile would be on the wrong half of an avenue.</summary>
+        bool AgainstTheWay(int tile, int dir) => Carriageway(tile, dir) != tile;
 
         /// <summary>
         /// A car's way along the streets, in its lane on the right. Straight on it passes the middle of each tile; at a
@@ -1393,16 +1458,26 @@ namespace Horizonte.Presentation
         void AddPath(Mover m, List<int> route, float offset, float y, int skip = 0)
         {
             const float half = CityView.TileSize * .5f;
+            route = Carriageways(route);
+            // On an avenue some cars keep to the inner lane, beside the median.
+            bool inner = (Next() & 1) == 0;
             for (int k = skip; k < route.Count; k++)
             {
                 int a = k > 0 ? Step(route[k - 1], route[k]) : (route.Count > 1 ? Step(route[0], route[1]) : 0);
                 int b = k + 1 < route.Count ? Step(route[k], route[k + 1]) : a;
                 var c = Centre(route[k]) + Vector3.up * y;
-                if (k > 0 && Signals.Instance != null && Signals.Instance.IsJunction(route[k]))
+                int tx = route[k] % city.Width, ty = route[k] / city.Width;
+                int twin = city.AvenueTwin(tx, ty);
+                // Crossing from one half of an avenue to the other inside a junction: the light was at the first half.
+                bool across = k > 0 && twin >= 0 && route[k - 1] == city.Index(tx + City.DX[twin], ty + City.DY[twin]);
+                if (k > 0 && !across && Signals.Instance != null && Signals.Instance.IsJunction(route[k]))
                     m.Gates[m.Points.Count] = (route[k], a == 0 || a == 2, c, Dir(a));
                 if (a == b || b == ((a + 2) & 3))
                 {
-                    m.Points.Add(c + (a == b ? Right(a) : Vector3.zero) * offset);
+                    float lane = offset;
+                    if (a == b && inner && twin >= 0 && (twin & 1) != (a & 1) && !AgainstTheWay(route[k], a) && k > skip && k < route.Count - 1)
+                        lane = -InnerLane;
+                    m.Points.Add(c + (a == b ? Right(a) : Vector3.zero) * lane);
                     continue;
                 }
                 var from = c - Dir(a) * half + Right(a) * offset;

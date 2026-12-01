@@ -193,7 +193,11 @@ namespace Horizonte.EditorTools
         const string FinishSuffix = "_v";
 
         /// <summary>The building a finish belongs to ("casa_basica_v" → "casa_basica"), or the name itself.</summary>
-        static string BaseName(string name) => name.EndsWith(FinishSuffix) ? name.Substring(0, name.Length - FinishSuffix.Length) : name;
+        static string BaseName(string name) => name.EndsWith(FinishSuffix) ? name.Substring(0, name.Length - FinishSuffix.Length)
+            // The mirrored version of a building (river on the other side) uses the textures of the first one.
+            : name.EndsWith(MirrorSuffix) ? name.Substring(0, name.Length - MirrorSuffix.Length) : name;
+
+        const string MirrorSuffix = "_derecha";
 
         static bool ClearGlass(string name)
         {

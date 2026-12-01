@@ -33,10 +33,13 @@ namespace Horizonte.Presentation
 
         public bool HasModel(BuildingDef def) => models.ContainsKey(def.Look ?? def.Model);
 
-        public GameObject Create(BuildingDef def, int rotation, uint seed)
+        public GameObject Create(BuildingDef def, int rotation, uint seed, bool mirrored = false)
         {
             GameObject go;
-            if (models.TryGetValue(def.Look ?? def.Model, out var list))
+            string key = def.Look ?? def.Model;
+            // The other-hand version of a building, where there is one ("central_hidroelectrica_derecha").
+            if (mirrored && models.ContainsKey(key + "_derecha")) key += "_derecha";
+            if (models.TryGetValue(key, out var list))
             {
                 go = Object.Instantiate(list[(int)(seed % (uint)list.Count)]);
             }
@@ -70,6 +73,16 @@ namespace Horizonte.Presentation
                 smoke.Colour = new Color(.62f, .62f, .64f);
                 smoke.Size = 3f;
                 smoke.Opacity = .8f;
+            }
+            else if (model == "central_nuclear")
+            {
+                // Water vapour out of both cooling towers.
+                var steam = go.AddComponent<Plume>();
+                steam.Mouths = new[] { new Vector3(-8.2f, 15.4f, 6.65f), new Vector3(1.6f, 15.4f, 6.65f) };
+                steam.Colour = new Color(.96f, .97f, .98f);
+                steam.Size = 5.5f;
+                steam.Life = 6f;
+                steam.Opacity = .85f;
             }
             else if (model == "central_geotermica")
             {

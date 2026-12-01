@@ -135,7 +135,7 @@ namespace Horizonte.Presentation
                 case Shape.Line: return $"{Label(t)}  ·  {CostLabel(t)}  ·  arrastra para trazar";
                 case Shape.Rect:
                     return t.IsFell
-                        ? "Talar  ·  toca una casilla de bosque  ·  cada leñador tala una a la vez"
+                        ? "Talar  ·  arrastra sobre el bosque  ·  tus leñadores talan en orden"
                         : $"Demoler  ·  {CostLabel(t)}  ·  arrastra sobre lo que quieras quitar";
                 case Shape.Single:
                     var def = t.Def;
