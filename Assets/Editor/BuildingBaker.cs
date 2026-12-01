@@ -61,6 +61,7 @@ namespace Horizonte.EditorTools
         sealed class Slice
         {
             public Color32[] Albedo, Normal;
+            public float[] Thumb, Relief;
         }
 
         static readonly List<Slice> slices = new List<Slice>();
@@ -79,6 +80,7 @@ namespace Horizonte.EditorTools
             slices.Clear();
             sliceOf.Clear();
             loaded.Clear();
+            shared = 0;
             // Layer 0: white with flat relief, for the materials that are just a colour.
             slices.Add(new Slice { Albedo = Fill(new Color32(255, 255, 255, 255)), Normal = Fill(new Color32(128, 128, 255, 255)) });
             var palette = new List<Swatch>();
@@ -148,7 +150,7 @@ namespace Horizonte.EditorTools
             }
             RemoveStale(kept);
             AssetDatabase.SaveAssets();
-            Debug.Log($"Horizonte: {baked.Count} edificios preparados, {moving.Count} piezas móviles, {palette.Count} colores en la paleta, {slices.Count} texturas.");
+            Debug.Log($"Horizonte: {baked.Count} edificios preparados, {moving.Count} piezas móviles, {palette.Count} colores en la paleta, {slices.Count} texturas ({shared} repetidas reutilizadas).");
         }
 
         /// <summary>Fills in the palette texels, adds the levels of detail and saves the mesh as an asset (over the old one).</summary>
@@ -444,8 +446,19 @@ namespace Horizonte.EditorTools
                     if (File.Exists(candidate)) { normalPath = candidate; break; }
             }
             var normal = File.Exists(normalPath) ? Load(normalPath) : Fill(new Color32(128, 128, 255, 255));
+            // Models often bring their own copy of a common texture (concrete, grass, soil) that differs only in noise:
+            // a layer that already looks the same is reused, so the arrays keep room for new buildings.
+            var thumb = Thumbnail(albedo);
+            var relief = Thumbnail(normal);
+            for (int k = 1; k < slices.Count; k++)
+                if (Close(slices[k].Thumb, thumb) && Close(slices[k].Relief, relief))
+                {
+                    sliceOf[key] = k;
+                    shared++;
+                    return k;
+                }
             layer = slices.Count;
-            slices.Add(new Slice { Albedo = albedo, Normal = normal });
+            slices.Add(new Slice { Albedo = albedo, Normal = normal, Thumb = thumb, Relief = relief });
             sliceOf[key] = layer;
             return layer;
         }
@@ -473,6 +486,54 @@ namespace Horizonte.EditorTools
             UnityEngine.Object.DestroyImmediate(tex);
             loaded[path] = pixels;
             return pixels;
+        }
+
+        const int Thumb = 32;
+        static int shared;
+
+        /// <summary>
+        /// The picture shrunk to 32 x 32 averages, plus how much it varies from pixel to pixel (its grain): two textures
+        /// of the same tone but different pattern, say brick and plaster, differ in grain.
+        /// </summary>
+        static float[] Thumbnail(Color32[] p)
+        {
+            var t = new float[Thumb * Thumb * 3 + 1];
+            int cell = Layer / Thumb;
+            for (int y = 0; y < Layer; y += 2)
+                for (int x = 0; x < Layer; x += 2)
+                {
+                    var c = p[y * Layer + x];
+                    int k = ((y / cell) * Thumb + x / cell) * 3;
+                    t[k] += c.r; t[k + 1] += c.g; t[k + 2] += c.b;
+                }
+            float n = cell * cell / 4f;
+            for (int k = 0; k < t.Length - 1; k++) t[k] /= n;
+            // Grain: average step between neighbouring pixels.
+            float grain = 0;
+            for (int y = 0; y < Layer; y += 4)
+                for (int x = 0; x + 1 < Layer; x += 4)
+                {
+                    Color32 a = p[y * Layer + x], b = p[y * Layer + x + 1];
+                    grain += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
+                }
+            t[t.Length - 1] = grain / (Layer / 4 * (Layer / 4));
+            return t;
+        }
+
+        /// <summary>Two thumbnails within a few levels of each other on average and nowhere far apart.</summary>
+        static bool Close(float[] a, float[] b)
+        {
+            if (a == null || b == null) return false;
+            float ga = a[a.Length - 1], gb = b[b.Length - 1];
+            if (Mathf.Abs(ga - gb) > 3 + .15f * Mathf.Max(ga, gb)) return false;
+            float sum = 0, worst = 0;
+            for (int k = 0; k < a.Length - 1; k++)
+            {
+                float d = Mathf.Abs(a[k] - b[k]);
+                sum += d;
+                if (d > worst) worst = d;
+            }
+            return sum / (a.Length - 1) < 4f && worst < 16f;
         }
 
         static Color32[] Fill(Color32 c)

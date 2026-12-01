@@ -191,6 +191,7 @@ namespace Horizonte.Presentation
             chunkFilters = new MeshFilter[chunksX * chunksY];
             chunkNear = new Mesh[chunkFilters.Length];
             chunkFar = new Mesh[chunkFilters.Length];
+            poolFilters = new MeshFilter[chunkFilters.Length];
             felling.Clear();
             warnings.Clear();
             layerFilter = null;
@@ -202,6 +203,14 @@ namespace Horizonte.Presentation
                 go.transform.SetParent(transform, false);
                 go.GetComponent<MeshRenderer>().sharedMaterials = mats;
                 chunkFilters[i] = go.GetComponent<MeshFilter>();
+                var lit = new GameObject("Luz de faroles", typeof(MeshFilter), typeof(MeshRenderer));
+                lit.transform.SetParent(go.transform, false);
+                var lr = lit.GetComponent<MeshRenderer>();
+                lr.sharedMaterial = LampLight.Pool;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.enabled = poolsShown;
+                poolFilters[i] = lit.GetComponent<MeshFilter>();
                 dirtyChunks.Add(i);
             }
             BuildSurroundings();
@@ -295,6 +304,10 @@ namespace Horizonte.Presentation
         /// <summary>Building the simplified version of a chunk, for when it is far from the camera.</summary>
         bool low;
         Mesh[] chunkNear, chunkFar;
+        /// <summary>The pools of light under the street lamps of each chunk, drawn over the ground at night.</summary>
+        MeshFilter[] poolFilters;
+        bool poolsShown = true;
+        readonly List<Vector3> pools = new List<Vector3>();
         /// <summary>Chunks further than this from the camera use their simplified version.</summary>
         const float FarDistance = 230;
 
@@ -306,12 +319,14 @@ namespace Horizonte.Presentation
             {
                 low = pass == 1;
                 builder.Clear();
+                if (!low) pools.Clear();
                 for (int y = cy * ChunkSize; y < Mathf.Min(city.Height, (cy + 1) * ChunkSize); y++)
                 for (int x = cx * ChunkSize; x < Mathf.Min(city.Width, (cx + 1) * ChunkSize); x++)
                     BuildTile(x, y);
                 if (low) chunkFar[c] = builder.ToMesh(chunkFar[c]);
                 else chunkNear[c] = builder.ToMesh(chunkNear[c]);
             }
+            poolFilters[c].sharedMesh = LampLight.Build(pools, poolFilters[c].sharedMesh);
             low = false;
             chunkFilters[c].sharedMesh = null;
             ChooseDetail(c);
@@ -332,6 +347,12 @@ namespace Horizonte.Presentation
         {
             if (chunkFilters == null) return;
             for (int c = 0; c < chunkFilters.Length; c++) ChooseDetail(c);
+            bool lampsOn = LampLight.Strength > .01f;
+            if (lampsOn != poolsShown)
+            {
+                poolsShown = lampsOn;
+                foreach (var f in poolFilters) if (f != null) f.GetComponent<MeshRenderer>().enabled = lampsOn;
+            }
             // Warning icons face the camera.
             var cam = Camera.main;
             if (cam != null)
@@ -580,12 +601,14 @@ namespace Horizonte.Presentation
 
         void Lamp(Vector3 at, Vector3 towardRoad)
         {
-            const float height = 5.6f, reach = 1.5f;
+            const float height = 5.6f, reach = 1.6f;
             builder.Box(SLamp, at, new Vector3(.2f, height, .2f));
             var arm = at + towardRoad * reach * .5f + Vector3.up * (height - .12f);
             builder.Box(SLamp, arm, new Vector3(towardRoad.x != 0 ? reach : .12f, .12f, towardRoad.z != 0 ? reach : .12f));
-            var head = at + towardRoad * reach + Vector3.up * (height - .3f);
-            builder.Box(SGlow, head, new Vector3(towardRoad.x != 0 ? .7f : .34f, .2f, towardRoad.z != 0 ? .7f : .34f));
+            // A wide head, so the lamps still read as points of light from high above.
+            var head = at + towardRoad * reach + Vector3.up * (height - .34f);
+            builder.Box(SGlow, head, new Vector3(towardRoad.x != 0 ? 1.1f : .55f, .26f, towardRoad.z != 0 ? 1.1f : .55f));
+            if (!low) pools.Add(new Vector3(head.x, at.y, head.z) + towardRoad * .8f);
         }
 
         /// <summary>
@@ -838,13 +861,21 @@ namespace Horizonte.Presentation
         // ---------------------------------------------------------------- buildings
 
         /// <summary>
-        /// Whether the river runs along the right of a building seen from its front, and not along its left: the
-        /// hydroelectric plant then takes its mirrored model, with the intake on that side.
+        /// How a hydroelectric plant stands: its intake must reach the water, which the model has on its left (or on its
+        /// right in the mirrored model).
+        /// Facing the street with the river behind would leave the intake pointing along the bank, so the plant turns a
+        /// quarter to put the river on its left and the street along its side drive.
         /// </summary>
-        bool RiverOnRight(int anchor, int w, int h)
+        (int rotation, bool mirrored) HydroStance(int anchor, int w, int h)
         {
             int r = city.Rotation[anchor] & 3;
-            return WaterAlong(anchor, w, h, (r + 3) & 3) && !WaterAlong(anchor, w, h, (r + 1) & 3);
+            foreach (int turn in new[] { 0, 1, 3 })
+            {
+                int t = (r + turn) & 3;
+                bool left = WaterAlong(anchor, w, h, (t + 1) & 3), right = WaterAlong(anchor, w, h, (t + 3) & 3);
+                if (left || right) return (t, !left);
+            }
+            return (r, false);
         }
 
         bool WaterAlong(int anchor, int w, int h, int side)
@@ -874,7 +905,8 @@ namespace Horizonte.Presentation
             var def = city.DefAt(i);
             if (def == null || def.IsRoad || city.Anchor[i] != i) return;
             var (w, h) = city.Size(i);
-            var go = factory.Create(def, city.Rotation[i], Hash(i % city.Width, i / city.Width), def.Model == "central_hidroelectrica" && RiverOnRight(i, w, h));
+            var (rotation, mirrored) = def.Model == "central_hidroelectrica" ? HydroStance(i, w, h) : (city.Rotation[i], false);
+            var go = factory.Create(def, rotation, Hash(i % city.Width, i / city.Width), mirrored);
             if (go == null) return;
             int x = i % city.Width, y = i / city.Width;
             go.transform.SetParent(buildingRoot, false);

@@ -76,13 +76,15 @@ namespace Horizonte.Presentation
             }
             else if (model == "central_nuclear")
             {
-                // Water vapour out of both cooling towers.
+                // Water vapour out of the whole mouth of both cooling towers, a column as wide as the tower top.
                 var steam = go.AddComponent<Plume>();
                 steam.Mouths = new[] { new Vector3(-8.2f, 15.4f, 6.65f), new Vector3(1.6f, 15.4f, 6.65f) };
                 steam.Colour = new Color(.96f, .97f, .98f);
-                steam.Size = 5.5f;
-                steam.Life = 6f;
-                steam.Opacity = .85f;
+                steam.Radius = 3.8f;
+                steam.PerMouth = 18;
+                steam.Size = 7f;
+                steam.Life = 6.5f;
+                steam.Opacity = .75f;
             }
             else if (model == "central_geotermica")
             {

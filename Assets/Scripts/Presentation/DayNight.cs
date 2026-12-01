@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Horizonte.Presentation
 {
@@ -20,6 +22,8 @@ namespace Horizonte.Presentation
         readonly List<Material> buildings = new List<Material>();
         Material lamps, glass;
         Color lampsBase, glassBase;
+        Bloom bloom;
+        float bloomIntensity, bloomThreshold;
 
         /// <summary>Sun height from -1 (midnight) to 1 (noon), zero at sunrise and sunset.</summary>
         public static float SunHeight(float t)
@@ -56,6 +60,14 @@ namespace Horizonte.Presentation
             glassBase = glass.GetColor("_BaseColor");
             lamps.EnableKeyword("_EMISSION");
             glass.EnableKeyword("_EMISSION");
+
+            // The glow around lamps and windows grows at night (on the scene's own copy of the profile).
+            var volume = FindAnyObjectByType<Volume>();
+            if (volume != null && volume.profile != null && volume.profile.TryGet(out bloom))
+            {
+                bloomIntensity = bloom.intensity.value;
+                bloomThreshold = bloom.threshold.value;
+            }
         }
 
         /// <summary>
@@ -92,14 +104,14 @@ namespace Horizonte.Presentation
             {
                 var dayColour = Color.Lerp(sunColour, warm, golden * .75f);
                 sun.color = Color.Lerp(new Color(.55f, .66f, 1f), dayColour, day);
-                sun.intensity = Mathf.Lerp(.32f, sunIntensity * Mathf.Lerp(.55f, 1, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .5f, height))), day);
+                sun.intensity = Mathf.Lerp(.4f, sunIntensity * Mathf.Lerp(.55f, 1, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .5f, height))), day);
                 sun.shadowStrength = Mathf.Lerp(.35f, shadowStrength, day);
             }
 
             var tint = Color.Lerp(Color.white, new Color(1.08f, .9f, .8f), golden);
-            RenderSettings.ambientSkyColor = Color.Lerp(new Color(.15f, .19f, .33f), sky * tint, day);
-            RenderSettings.ambientEquatorColor = Color.Lerp(new Color(.12f, .14f, .23f), equator * tint, day);
-            RenderSettings.ambientGroundColor = Color.Lerp(new Color(.06f, .06f, .09f), ground * tint, day);
+            RenderSettings.ambientSkyColor = Color.Lerp(new Color(.2f, .25f, .42f), sky * tint, day);
+            RenderSettings.ambientEquatorColor = Color.Lerp(new Color(.16f, .19f, .3f), equator * tint, day);
+            RenderSettings.ambientGroundColor = Color.Lerp(new Color(.08f, .08f, .12f), ground * tint, day);
 
             var backdrop = Color.Lerp(Color.Lerp(background, new Color(.97f, .7f, .55f), golden * .8f), new Color(.05f, .08f, .16f), 1 - day);
             RenderSettings.fogColor = backdrop;
@@ -108,7 +120,13 @@ namespace Horizonte.Presentation
             // Lamps and windows: barely by day, bright at night.
             float glow = Mathf.Lerp(2.2f, .12f, day);
             foreach (var m in buildings) m.SetColor("_EmissionColor", new Color(glow, glow, glow));
-            lamps.SetColor("_EmissionColor", new Color(1, .9f, .7f) * Mathf.Lerp(2.6f, 0, day));
+            lamps.SetColor("_EmissionColor", new Color(1, .88f, .66f) * Mathf.Lerp(4.5f, 0, day));
+            LampLight.SetStrength(1 - day);
+            if (bloom != null)
+            {
+                bloom.intensity.value = Mathf.Lerp(Mathf.Max(bloomIntensity, .9f), bloomIntensity, day);
+                bloom.threshold.value = Mathf.Lerp(Mathf.Min(bloomThreshold, .85f), bloomThreshold, day);
+            }
             lamps.SetColor("_BaseColor", Color.Lerp(new Color(1, .95f, .8f), lampsBase, day));
             glass.SetColor("_EmissionColor", new Color(1, .78f, .45f) * Mathf.Lerp(.9f, 0, day));
             glass.SetColor("_BaseColor", glassBase);
