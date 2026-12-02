@@ -1,0 +1,9 @@
+# Only the scripts are kept; Blender rebuilds the rest.
+*.blend
+*.blend1
+*.glb
+*.fbx
+textures/
+previews/
+__pycache__/
+estadisticas.json

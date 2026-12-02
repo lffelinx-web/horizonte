@@ -268,6 +268,25 @@ namespace Horizonte.Tests
         }
 
         [Test]
+        public void BanksLendMoreAndCheaperAndTheExchangeEarns()
+        {
+            var city = Flat();
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("central_termoelectrica"), 0, 11));
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("banco_central"), 3, 11));
+            Assert.AreEqual(PlaceResult.OnlyOne, city.Place(Id("banco_central"), 7, 11));
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("bolsa_valores"), 7, 11));
+            city.FinishConstruction();
+            Ticks(city, 2);
+            Assert.AreEqual(5, city.LoanInterest);
+            Assert.AreEqual(City.MaxLoans + 3, city.LoanLimit);
+            for (int k = 0; k < city.LoanLimit; k++) Assert.IsTrue(city.TakeLoan(), $"loan {k + 1}");
+            Assert.AreEqual(City.LoanAmount * 105L / 100 * city.LoanLimit, city.LoanBalance);
+            city.StepDays(1);
+            Assert.Greater(city.LastTradeIncome, 0);
+            Assert.AreEqual(city.CommercialJobs * 10, city.LastTradeIncome);
+        }
+
+        [Test]
         public void ATankSavedWhenItTookTwoByTwoStaysOneTank()
         {
             var city = Flat();

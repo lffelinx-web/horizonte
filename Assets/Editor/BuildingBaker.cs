@@ -341,8 +341,8 @@ namespace Horizonte.EditorTools
         }
 
         /// <summary>
-        /// Colour, finish, texture layer and colour scale of an imported material. Blender writes its linear base colour
-        /// into the FBX and Unity reads it as if it were sRGB, so it is converted back. A material with a texture in the
+        /// Colour, finish, texture layer and colour scale of an imported material. Unity already turns the linear base
+        /// colour Blender writes into the FBX into sRGB, so it is taken as it comes. A material with a texture in the
         /// deliveries (by name: 19_Madera_roble → 19_Madera_roble_BaseColor.png) shows that texture as it is; a main wall
         /// gets a grey copy of its texture and its colour from the palette, so it can be repainted and keep its grain.
         /// Glass and metal are recognised by name.
@@ -350,7 +350,7 @@ namespace Horizonte.EditorTools
         static (Swatch swatch, int layer, float scale) Describe(Material m, string model)
         {
             var c = m == null ? Color.gray : m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m.color;
-            var srgb = new Color(Mathf.LinearToGammaSpace(c.r), Mathf.LinearToGammaSpace(c.g), Mathf.LinearToGammaSpace(c.b));
+            var srgb = new Color(c.r, c.g, c.b);
             string n = m == null ? "" : m.name.ToLowerInvariant();
             int layer = 0;
             float scale = 1;

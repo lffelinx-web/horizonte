@@ -344,6 +344,7 @@ namespace Horizonte.Presentation
                 case PlaceResult.NeedsForest: return "Debe quedar junto a la reserva forestal";
                 case PlaceResult.Trees: return "Primero tala los árboles: usa Talar con un puesto de tala cerca";
                 case PlaceResult.NoFront: return "Debe quedar de frente a la calle";
+                case PlaceResult.OnlyOne: return "Solo puede haber uno por ciudad";
                 case PlaceResult.CampLimit:
                     var c = game.City;
                     return c.NextLumberjackAt > 0 ? $"Un puesto por leñador: con {Hud.N(c.NextLumberjackAt)} habitantes podrás poner otro" : "Ya tienes un puesto por cada leñador";

@@ -478,11 +478,12 @@ namespace Horizonte.Presentation
                     popupBody.text = !c.HasBudget
                         ? "Los impuestos y el mantenimiento se cobran cada día a las 6:00. El primer balance llega el próximo amanecer.\n"
                         : $"Impuesto a habitantes:  <b>$ {N(c.LastResidentTax)}</b>\nImpuesto a comercios e industrias:  <b>$ {N(c.LastBusinessTax)}</b>\nMantenimiento:  <b>$ {N(c.LastUpkeep)}</b>\n" +
+                          (c.LastTradeIncome > 0 ? $"Bolsa de valores:  <b>$ {N(c.LastTradeIncome)}</b>\n" : "") +
                           (c.LastLoanPayment > 0 ? $"Cuota del préstamo:  <b>$ {N(c.LastLoanPayment)}</b>\n" : "") +
                           $"Balance del día:  <b><color={Hex(net >= 0 ? UiKit.Good : UiKit.Bad)}>{Signed(net)}</color></b>\n";
                     popupBody.text += "<color=#A9BCE0>Se cobra cada día a las 6:00. Más impuesto da más dinero pero baja la satisfacción.</color>";
                     taxText.text = $"{c.TaxRate} %";
-                    loanText.text = c.LoanBalance > 0 ? $"Debes $ {N(c.LoanBalance)}\n<color=#A9BCE0>$ {N(c.LoanPayment)} al día</color>" : $"Sin deudas\n<color=#A9BCE0>{City.LoanDays} cuotas diarias, 10 %</color>";
+                    loanText.text = c.LoanBalance > 0 ? $"Debes $ {N(c.LoanBalance)}\n<color=#A9BCE0>$ {N(c.LoanPayment)} al día</color>" : $"Sin deudas\n<color=#A9BCE0>{City.LoanDays} cuotas diarias, {c.LoanInterest} %</color>";
                     loanButton.Label.text = c.CanBorrow ? $"Pedir $ {N(City.LoanAmount)}" : "Límite alcanzado";
                     loanButton.Back.color = c.CanBorrow ? UiKit.Accent : UiKit.ButtonColor;
                     break;

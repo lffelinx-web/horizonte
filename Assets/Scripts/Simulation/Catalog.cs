@@ -78,6 +78,16 @@ namespace Horizonte.Simulation
         public float LookScale = 1;
         /// <summary>Only kept by buildings placed before their model changed size: not in the menus.</summary>
         public bool Legacy;
+        /// <summary>Only one in the city (central bank, stock exchange).</summary>
+        public bool Unique;
+        /// <summary>Loans more the city may carry while it is open (bank branches and banks).</summary>
+        public int ExtraLoans;
+        /// <summary>Interest on new loans while it is open, in percent; zero leaves the usual rate.</summary>
+        public int LoanInterest;
+        /// <summary>Demand for shops, offices and factories it adds across the city while it is open, in percent.</summary>
+        public int DemandBoost;
+        /// <summary>Money a day for each shop and office job in the city while it is open (the stock exchange).</summary>
+        public int TradeIncome;
 
         public bool IsRoad => Kind == Kind.Road;
     }
@@ -324,6 +334,27 @@ namespace Horizonte.Simulation
             foreach (var d in new[] { oldTank, oldWaste }) d.Summary = "Modelo anterior: demuélelo y vuelve a construirlo para el modelo nuevo";
 
             // Safety and government.
+            // Finance: banks lend more and cheaper, investment raises business demand, the exchange earns on trade.
+            var branch = Work("sucursal_bancaria", "Sucursal bancaria", Category.Commerce, 1500, 1, 1, 1, 10, false, 300, 4, 4);
+            branch.ExtraLoans = 1;
+            branch.Summary = "10 empleos · un préstamo más";
+            var commercial = Work("banco_comercial", "Banco comercial", Category.Commerce, 6000, 2, 2, 3, 60, false, 1500, 4, 5);
+            commercial.ExtraLoans = 2;
+            commercial.LoanInterest = 8;
+            commercial.Summary = "60 empleos · dos préstamos más, al 8 %";
+            var investment = Work("banco_inversion", "Banco de inversión", Category.Commerce, 12000, 2, 2, 4, 90, false, 3000, 3, 5);
+            investment.DemandBoost = 10;
+            investment.Summary = "90 empleos · +10 % de demanda de comercio e industria";
+            var central = Work("banco_central", "Banco central", Category.Commerce, 40000, 3, 3, 4, 150, false, 5000, 6, 6);
+            central.Unique = true;
+            central.ExtraLoans = 3;
+            central.LoanInterest = 5;
+            central.Summary = "Uno por ciudad · tres préstamos más, al 5 %";
+            var exchange = Work("bolsa_valores", "Bolsa de valores", Category.Commerce, 60000, 3, 3, 5, 200, false, 8000, 8, 6);
+            exchange.Unique = true;
+            exchange.TradeIncome = 10;
+            exchange.Summary = "Uno por ciudad · $ 10 al día por empleo de comercio";
+
             Serve("puesto_policia", "Puesto de policía", Category.Safety, Service.Safety, 700, 60, 1, 1, 1, 9, 0, 5);
             Serve("comisaria", "Comisaría", Category.Safety, Service.Safety, 3500, 180, 2, 2, 2, 18, 800, 8);
             Serve("estacion_bomberos", "Estación de bomberos", Category.Safety, Service.Fire, 2500, 140, 2, 2, 2, 13, 200, 5);

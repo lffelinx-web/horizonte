@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Horizonte.Simulation
 {
-    public enum PlaceResult { Ok, OutOfBounds, Occupied, Water, NoMoney, Locked, NoRoad, NeedsWater, Mountain, Reserve, NoWood, NeedsForest, Trees, NoFront, CampLimit, Lake }
+    public enum PlaceResult { Ok, OutOfBounds, Occupied, Water, NoMoney, Locked, NoRoad, NeedsWater, Mountain, Reserve, NoWood, NeedsForest, Trees, NoFront, CampLimit, Lake, OnlyOne }
 
     /// <summary>What happens when the player marks a tree to be felled.</summary>
     public enum FellResult { Ok, NotATree, NoStation, TooFar, AlreadyMarked, Busy }
@@ -83,8 +83,18 @@ namespace Horizonte.Simulation
         /// <summary>Last month's upkeep, and the loan instalment paid.</summary>
         public int LastUpkeep { get; private set; }
         public int LastLoanPayment { get; private set; }
+        /// <summary>Last day's earnings of the stock exchange.</summary>
+        public int LastTradeIncome { get; private set; }
 
-        public const int LoanAmount = 10000, LoanDays = 10, MaxLoans = 5;
+        public const int LoanAmount = 10000, LoanDays = 10, MaxLoans = 5, BaseInterest = 10;
+        /// <summary>Loans the city may carry at once: five, and more with banks open.</summary>
+        public int LoanLimit => MaxLoans + ExtraLoans;
+        /// <summary>Interest on a new loan in percent: the cheapest open bank's, else the usual 10 %.</summary>
+        public int LoanInterest { get; private set; } = BaseInterest;
+        public int ExtraLoans { get; private set; }
+        /// <summary>Demand for shops, offices and factories added by investment banks, in percent.</summary>
+        public int DemandBoost { get; private set; }
+        int tradeIncome;
         /// <summary>Money still owed to the bank (10 % interest included), paid off in daily instalments.</summary>
         public long LoanBalance;
         public int LoanPayment;
@@ -205,6 +215,7 @@ namespace Horizonte.Simulation
             if (!IgnoreRequirements && Population < def.MinPopulation) return PlaceResult.Locked;
             // One logging camp per lumberjack.
             if (def.Standalone && def.LumberReach > 0 && !IgnoreRequirements && Count(d => d.Standalone && d.LumberReach > 0) >= Lumberjacks) return PlaceResult.CampLimit;
+            if (def.Unique && Count(d => d == def) > 0) return PlaceResult.OnlyOne;
             bool mountain = false, reserve = false, trees = false, lakebed = false;
             for (int dy = 0; dy < fh; dy++)
             for (int dx = 0; dx < fw; dx++)
@@ -1194,6 +1205,7 @@ namespace Horizonte.Simulation
         void UpdateStats()
         {
             int pop = 0, com = 0, ind = 0;
+            int extraLoans = 0, interest = BaseInterest, boost = 0, trade = 0;
             var covered = new int[serviceCoverage.Length];
             for (int i = 0; i < Building.Length; i++)
             {
@@ -1209,11 +1221,19 @@ namespace Horizonte.Simulation
                 {
                     if (def.Industrial) ind += def.Jobs;
                     else com += def.Jobs;
+                    extraLoans += def.ExtraLoans;
+                    if (def.LoanInterest > 0) interest = Math.Min(interest, def.LoanInterest);
+                    boost += def.DemandBoost;
+                    trade += def.TradeIncome;
                 }
             }
             Population = pop;
             CommercialJobs = com;
             IndustrialJobs = ind;
+            ExtraLoans = extraLoans;
+            LoanInterest = interest;
+            DemandBoost = Math.Min(30, boost);
+            tradeIncome = trade;
             for (int k = 0; k < serviceCoverage.Length; k++) serviceCoverage[k] = pop == 0 ? 0 : covered[k] * 100 / pop;
             Satisfaction = ComputeSatisfaction();
         }
@@ -1255,9 +1275,9 @@ namespace Horizonte.Simulation
             // People come for jobs (plus a few pioneers); shops follow people; factories need workers and customers.
             float targetPop = Jobs / .6f + 60;
             DemandResidential = Clamp((targetPop - Population) / Math.Max(40f, targetPop * .4f));
-            float targetCom = Population * .25f + 4;
+            float targetCom = (Population * .25f + 4) * (1 + DemandBoost / 100f);
             DemandCommercial = Clamp((targetCom - CommercialJobs) / Math.Max(15f, targetCom * .4f));
-            float targetInd = Workers * .5f + 10;
+            float targetInd = (Workers * .5f + 10) * (1 + DemandBoost / 100f);
             DemandIndustrial = Clamp((targetInd - IndustrialJobs) / Math.Max(20f, targetInd * .4f));
             // Taxes above 9 % scare people away; below it attracts them.
             float taxFactor = 1 - (TaxRate - 9) * .07f;
@@ -1338,21 +1358,23 @@ namespace Horizonte.Simulation
             LastResidentTax = residents;
             LastBusinessTax = business;
             LastUpkeep = upkeep;
+            int exchange = CommercialJobs * tradeIncome;
+            LastTradeIncome = exchange;
             LastLoanPayment = loan;
-            LastIncome = residents + business;
+            LastIncome = residents + business + exchange;
             LastExpenses = upkeep + loan;
             Money += LastIncome - LastExpenses;
         }
 
         /// <summary>Whether the bank will lend another <see cref="LoanAmount"/>.</summary>
-        public bool CanBorrow => LoanBalance + LoanAmount * 11 / 10 <= (long)LoanAmount * 11 / 10 * MaxLoans;
+        public bool CanBorrow => LoanBalance + LoanAmount * (100 + LoanInterest) / 100 <= (long)LoanAmount * (100 + BaseInterest) / 100 * LoanLimit;
 
-        /// <summary>Borrows <see cref="LoanAmount"/> now, to be paid back with 10 % interest over <see cref="LoanDays"/> days.</summary>
+        /// <summary>Borrows <see cref="LoanAmount"/> now, to be paid back with <see cref="LoanInterest"/> % interest over <see cref="LoanDays"/> days.</summary>
         public bool TakeLoan()
         {
             if (!CanBorrow) return false;
             Money += LoanAmount;
-            LoanBalance += LoanAmount * 11 / 10;
+            LoanBalance += LoanAmount * (100 + LoanInterest) / 100;
             LoanPayment = (int)Math.Ceiling(LoanBalance / (double)LoanDays);
             return true;
         }
