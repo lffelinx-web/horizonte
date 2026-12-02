@@ -283,15 +283,27 @@ namespace Horizonte.Simulation
             intake.Summary = "Saca 250 m³ al día de un lago o del río";
             Serve("estacion_bombeo", "Estación de bombeo", Category.Water, Service.Water, 1200, 50, 1, 1, 1, 9);
             Serve("planta_potabilizadora", "Planta potabilizadora", Category.Water, Service.Water, 8000, 280, 2, 2, 2, 22, 1000);
-            Serve("tanque_agua", "Tanque de almacenamiento", Category.Water, Service.Water, 3000, 90, 2, 2, 3, 13, 400);
+            var tank = Serve("tanque_elevado", "Tanque de almacenamiento", Category.Water, Service.Water, 3000, 90, 1, 1, 3, 13, 400);
+            // Tanks built while the tank took 2 x 2 are saved under the old name and keep their lot, drawn larger.
+            var oldTank = Serve("tanque_agua", "Tanque de almacenamiento", Category.Water, Service.Water, 3000, 90, 2, 2, 3, 13, 400);
+            oldTank.Look = tank.Model;
+            oldTank.LookScale = 2;
+            oldTank.Legacy = true;
             Serve("control_alcantarillado", "Red de alcantarillado", Category.Water, Service.Sewage, 3000, 110, 2, 2, 2, 15, 300);
             Serve("planta_tratamiento", "Planta de tratamiento", Category.Water, Service.Sewage, 9000, 320, 2, 2, 2, 26, 1500, -10);
             Serve("recoleccion_basura", "Centro de recolección de basura", Category.Water, Service.Waste, 2500, 100, 2, 2, 1, 15, 300, -8);
             Serve("planta_reciclaje", "Planta de reciclaje", Category.Water, Service.Waste, 7000, 240, 2, 2, 2, 22, 1500, -5);
-            var waste = Serve("valorizacion_energetica", "Planta de valorización energética", Category.Water, Service.Waste, 15000, 420, 2, 2, 3, 24, 3000, -15);
-            waste.PowerSupply = 150;
-            waste.PowerReach = 8;
-            waste.Summary = "Alcance 24 · 150 MW";
+            var waste = Serve("valorizacion_energetica", "Planta de valorización energética", Category.Water, Service.Waste, 15000, 420, 3, 3, 3, 24, 3000, -15);
+            var oldWaste = Serve("valorizacion_energetica_2x2", "Planta de valorización energética", Category.Water, Service.Waste, 15000, 420, 2, 2, 3, 24, 3000, -15);
+            oldWaste.Look = waste.Model;
+            oldWaste.LookScale = 2 / 3f;
+            oldWaste.Legacy = true;
+            legacyOf[waste.Model] = oldWaste;
+            foreach (var d in new[] { waste, oldWaste })
+            {
+                d.PowerSupply = 150;
+                d.PowerReach = 8;
+            }
             void Supplies(string model, int capacity)
             {
                 var d = Get(model);
@@ -300,13 +312,16 @@ namespace Horizonte.Simulation
             }
             Supplies("estacion_bombeo", 60);
             Supplies("planta_potabilizadora", 700);
+            Supplies("tanque_elevado", 220);
             Supplies("tanque_agua", 220);
             Supplies("control_alcantarillado", 120);
             Supplies("planta_tratamiento", 900);
             Supplies("recoleccion_basura", 500);
             Supplies("planta_reciclaje", 1800);
             Supplies("valorizacion_energetica", 3500);
+            Supplies("valorizacion_energetica_2x2", 3500);
             waste.Summary = "3 500 kg al día · 150 MW";
+            foreach (var d in new[] { oldTank, oldWaste }) d.Summary = "Modelo anterior: demuélelo y vuelve a construirlo para el modelo nuevo";
 
             // Safety and government.
             Serve("puesto_policia", "Puesto de policía", Category.Safety, Service.Safety, 700, 60, 1, 1, 1, 9, 0, 5);

@@ -33,6 +33,9 @@ namespace Horizonte.Presentation
 
         public bool HasModel(BuildingDef def) => models.ContainsKey(def.Look ?? def.Model);
 
+        /// <summary>Models with an open pit below street level, which the terrain must not cover.</summary>
+        public bool Sunken(BuildingDef def) => (def.Look ?? def.Model) == "control_alcantarillado" && HasModel(def);
+
         public GameObject Create(BuildingDef def, int rotation, uint seed, bool mirrored = false)
         {
             GameObject go;
@@ -85,6 +88,17 @@ namespace Horizonte.Presentation
                 steam.Size = 7f;
                 steam.Life = 6.5f;
                 steam.Opacity = .75f;
+            }
+            else if (model == "valorizacion_energetica")
+            {
+                // Clean exhaust out of the striped stack, pale after the filters.
+                var smoke = go.AddComponent<Plume>();
+                smoke.Mouths = new[] { new Vector3(-11.2f, 24.1f, 8.1f) };
+                smoke.Colour = new Color(.84f, .85f, .87f);
+                smoke.Radius = .7f;
+                smoke.Size = 2.6f;
+                smoke.Life = 5.5f;
+                smoke.Opacity = .7f;
             }
             else if (model == "central_geotermica")
             {

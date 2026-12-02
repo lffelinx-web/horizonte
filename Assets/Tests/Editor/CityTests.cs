@@ -268,6 +268,22 @@ namespace Horizonte.Tests
         }
 
         [Test]
+        public void ATankSavedWhenItTookTwoByTwoStaysOneTank()
+        {
+            var city = Flat();
+            // Saves from before the tank shrank to 1 x 1 name its four tiles "tanque_agua".
+            Assert.AreEqual(PlaceResult.Ok, city.Place(Id("tanque_agua"), 0, 11));
+            var copy = CitySave.From(city).ToCity();
+            int anchor = copy.Index(0, 11);
+            Assert.AreEqual(anchor, copy.Anchor[anchor]);
+            Assert.AreEqual((2, 2), copy.Size(anchor));
+            Assert.AreEqual(anchor, copy.Anchor[copy.Index(1, 12)]);
+            Assert.IsTrue(copy.DefAt(anchor).Legacy);
+            Assert.AreEqual((1, 1), (Catalog.Get("tanque_elevado").Width, Catalog.Get("tanque_elevado").Height));
+            Assert.IsFalse(Catalog.InCategory(Category.Water).Any(d => d.Legacy));
+        }
+
+        [Test]
         public void TwoStreetsSideBySideMakeAnAvenue()
         {
             var city = Flat();

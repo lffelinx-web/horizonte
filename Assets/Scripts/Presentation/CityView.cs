@@ -404,7 +404,8 @@ namespace Horizonte.Presentation
             else if (def.IsRoad) BuildRoad(x, y, x0, z0, def.Id == Catalog.Avenue);
             else
             {
-                builder.Flat(SGrass, x0, z0, x1, z1, 0);
+                // A model with an open pit (the sewer channel) brings its own ground; the grass goes below the pit floor.
+                builder.Flat(SGrass, x0, z0, x1, z1, factory.Sunken(def) ? -1.4f : 0);
                 // Homes stand in gardens, parks on grass; the rest on a paved lot until their model brings its own.
                 if (def.Category == Category.Housing) builder.Flat(SYard, x0 + .2f, z0 + .2f, x1 - .2f, z1 - .2f, .03f);
                 else if (def.Floors > 0 && !factory.HasModel(def)) builder.Flat(SSidewalk, x0, z0, x1, z1, .03f);
