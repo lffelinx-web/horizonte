@@ -67,6 +67,11 @@ namespace Horizonte.Presentation
             {
                 bloomIntensity = bloom.intensity.value;
                 bloomThreshold = bloom.threshold.value;
+                // Cheaper glow: quarter-size passes without the high-quality filter.
+                bloom.highQualityFiltering.overrideState = true;
+                bloom.highQualityFiltering.value = false;
+                bloom.downscale.overrideState = true;
+                bloom.downscale.value = BloomDownscaleMode.Quarter;
             }
         }
 
@@ -124,8 +129,8 @@ namespace Horizonte.Presentation
             LampLight.SetStrength(1 - day);
             if (bloom != null)
             {
-                bloom.intensity.value = Mathf.Lerp(Mathf.Max(bloomIntensity, .9f), bloomIntensity, day);
-                bloom.threshold.value = Mathf.Lerp(Mathf.Min(bloomThreshold, .85f), bloomThreshold, day);
+                bloom.intensity.value = Mathf.Lerp(Mathf.Max(bloomIntensity, .6f), bloomIntensity, day);
+                bloom.threshold.value = Mathf.Lerp(Mathf.Min(bloomThreshold, .95f), bloomThreshold, day);
             }
             lamps.SetColor("_BaseColor", Color.Lerp(new Color(1, .95f, .8f), lampsBase, day));
             glass.SetColor("_EmissionColor", new Color(1, .78f, .45f) * Mathf.Lerp(.9f, 0, day));

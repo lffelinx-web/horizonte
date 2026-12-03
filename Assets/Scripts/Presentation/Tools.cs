@@ -132,11 +132,11 @@ namespace Horizonte.Presentation
         {
             switch (ShapeOf(t))
             {
-                case Shape.Line: return $"{Label(t)}  ·  {CostLabel(t)}  ·  arrastra para trazar";
+                case Shape.Line: return $"{Label(t)}  ·  {CostLabel(t)}  ·  toca el inicio y luego el final";
                 case Shape.Rect:
                     return t.IsFell
-                        ? "Talar  ·  arrastra sobre el bosque  ·  tus leñadores talan en orden"
-                        : $"Demoler  ·  {CostLabel(t)}  ·  arrastra sobre lo que quieras quitar";
+                        ? "Talar  ·  toca un árbol, o mantén presionado y arrastra  ·  tus leñadores talan en orden"
+                        : $"Demoler  ·  {CostLabel(t)}  ·  toca, o mantén presionado y arrastra para varios";
                 case Shape.Single:
                     var def = t.Def;
                     string where = def.Standalone ? "cerca de los árboles" : def.NeedsForest ? "junto a la reserva forestal y a una calle" : def.Intake > 0 ? "en la orilla de un lago o del río, junto a una calle" : def.NeedsWater ? "junto al río y a una calle" : "junto a una calle";

@@ -228,6 +228,10 @@ namespace Horizonte.Presentation
                     p.Poly(.38f, .66f, .62f, .66f, .9f, .14f, .86f, .07f, .14f, .07f, .1f, .14f);
                     p.Poly(new[] { .45f, .62f, .55f, .62f, .55f, .9f, .45f, .9f }, true).Box(.24f, .36f, .76f, .4f, 0, true);
                     break;
+                case "flame":
+                    p.Poly(.5f, .96f, .62f, .78f, .78f, .58f, .84f, .36f, .74f, .14f, .5f, .04f, .26f, .14f, .16f, .36f, .22f, .56f, .34f, .7f, .4f, .56f, .48f, .74f);
+                    p.Poly(new[] { .5f, .56f, .62f, .38f, .62f, .2f, .5f, .12f, .38f, .2f, .38f, .38f }, true);
+                    break;
                 case "trash":
                     p.Box(.18f, .74f, .82f, .84f, .03f).Box(.38f, .82f, .62f, .92f, .03f);
                     p.Poly(.22f, .7f, .78f, .7f, .72f, .08f, .28f, .08f);

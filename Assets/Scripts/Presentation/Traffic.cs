@@ -34,6 +34,9 @@ namespace Horizonte.Presentation
         sealed class Mover
         {
             public GameObject Go;
+            static int serials;
+            /// <summary>Unique number, to break ties between two cars in each other's way.</summary>
+            public readonly int Serial = ++serials;
             public Transform Body;
             public readonly List<Vector3> Points = new List<Vector3>();
             /// <summary>Segments driven backwards, by the index of the point they end at.</summary>
@@ -1246,24 +1249,26 @@ namespace Horizonte.Presentation
         {
             queued = false;
             if (m.Reverse.Contains(m.Next)) return false;
-            var ahead = m.Go.transform.forward;
-            ahead.y = 0;
-            ahead.Normalize();
-            Mover blocker = null;
-            foreach (var other in Driving())
+            if (drivingFrame != Time.frameCount)
             {
-                if (other == m) continue;
-                var v = other.Go.transform.position - p;
-                v.y = 0;
-                float along = Vector3.Dot(v, ahead);
-                if (along < .5f || along > 6.5f) continue;
-                float aside = Mathf.Abs(Vector3.Dot(v, new Vector3(ahead.z, 0, -ahead.x)));
-                if (aside > .9f) continue;
-                var otherWay = other.Go.transform.forward;
-                otherWay.y = 0;
-                if (Vector3.Dot(otherWay.normalized, ahead) < .5f) continue;
+                drivingFrame = Time.frameCount;
+                drivingNow.Clear();
+                drivingNow.AddRange(Driving());
+            }
+            // Looks along the stretch of its own route it is about to drive, round corners and into car parks too, so it
+            // also sees a car turning in front of it or crossing the junction, not only the one straight ahead.
+            Mover blocker = null;
+            float nearest = float.MaxValue;
+            foreach (var other in drivingNow)
+            {
+                if (other == m || other.Leaving >= 0) continue;
+                if (!OnPathAhead(m, p, other, out float along) || along >= nearest) continue;
+                // Two cars each in the other's way: the one with more room goes first, so they never wait for each other.
+                if (OnPathAhead(other, other.Go.transform.position, m, out float theirs) &&
+                    (theirs < along - .01f || (Mathf.Abs(theirs - along) <= .01f && other.Serial < m.Serial)))
+                    continue;
+                nearest = along;
                 blocker = other;
-                break;
             }
             if (blocker == null)
             {
@@ -1287,6 +1292,49 @@ namespace Horizonte.Presentation
                 return Vector3.Distance(blocker.Go.transform.position, p) < 4.8f;
             }
             return true;
+        }
+
+        readonly List<Mover> drivingNow = new List<Mover>();
+        int drivingFrame = -1;
+        /// <summary>Metres of its route a car keeps clear in front of it (centre to centre).</summary>
+        const float Headway = 6.5f;
+
+        /// <summary>
+        /// Whether the other car sits on the next few metres of this car's route, and how far along. A car going the same
+        /// way or the opposite way counts only inside the lane; one across the route counts by its whole length.
+        /// </summary>
+        static bool OnPathAhead(Mover m, Vector3 p, Mover other, out float along)
+        {
+            along = 0;
+            var q = other.Go.transform.position;
+            if ((q - p).sqrMagnitude > (Headway + 3) * (Headway + 3)) return false;
+            var otherWay = other.Go.transform.forward;
+            otherWay.y = 0;
+            otherWay.Normalize();
+            var a = p;
+            float travelled = 0;
+            for (int k = m.Next; k < m.Points.Count && travelled < Headway; k++)
+            {
+                var b = m.Points[k];
+                var seg = b - a;
+                seg.y = 0;
+                float len = seg.magnitude;
+                if (len < .01f) { a = b; continue; }
+                var dir = seg / len;
+                var v = q - a;
+                v.y = 0;
+                float t = Mathf.Clamp(Vector3.Dot(v, dir), 0, len);
+                float aside = (v - dir * t).magnitude;
+                float width = Mathf.Abs(Vector3.Dot(otherWay, dir)) > .7f ? 1.0f : 2.4f;
+                if (aside < width && (t < len || k == m.Points.Count - 1))
+                {
+                    along = travelled + t;
+                    return along > .3f && along < Headway;
+                }
+                travelled += len;
+                a = b;
+            }
+            return false;
         }
 
         /// <summary>

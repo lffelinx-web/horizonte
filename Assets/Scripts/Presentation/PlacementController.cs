@@ -56,7 +56,10 @@ namespace Horizonte.Presentation
         {
             Tool = t;
             game.View.ShowGrid(t.IsBuild || t.IsFell, t.IsFell);
-            CancelPress();
+            pressing = painting = false;
+            lineStart = null;
+            hud.CloseConfirm();
+            ClearPreview();
         }
 
         void Update()
@@ -143,27 +146,38 @@ namespace Horizonte.Presentation
             if (rig.GroundPoint(from, out var a) && rig.GroundPoint(to, out var b)) rig.Pan(a - b);
         }
 
+        /// <summary>
+        /// One finger always pans when it slides. A tap uses the tool on one tile; holding still for a moment (a small vibration)
+        /// starts a multi-tile action that follows the finger until it lifts. Roads are traced with two taps: start, then end.
+        /// </summary>
         void Pointer(bool down, bool up, Vector2 pos)
         {
+            var shapeKind = Tools.ShapeOf(Tool);
             if (down)
             {
                 if (OverUi(pos)) return;
                 pressing = true;
-                dragged = false;
+                dragged = painting = false;
                 pressPos = lastPos = pos;
-                startTile = currentTile = TileAt(pos);
-                if (Tool != Tool.Explore) UpdatePreview();
+                pressTime = Time.unscaledTime;
+                currentTile = TileAt(pos);
+                startTile = lineStart ?? currentTile;
+                if (lineStart.HasValue) UpdatePreview();
                 return;
             }
             if (!pressing) return;
 
             float slop = Mathf.Max(10, Screen.dpi > 0 ? Screen.dpi * .06f : 10);
-            if ((pos - pressPos).sqrMagnitude > slop * slop) dragged = true;
-            if (Tool == Tool.Explore)
+            if (!painting && (pos - pressPos).sqrMagnitude > slop * slop) dragged = true;
+            if (dragged) PanScreen(lastPos, pos);
+            else if (!painting && (shapeKind == Tools.Shape.Rect || shapeKind == Tools.Shape.Single) && Time.unscaledTime - pressTime > LongPress)
             {
-                if (dragged) PanScreen(lastPos, pos);
+                painting = true;
+                Haptics.Tap();
+                startTile = currentTile = TileAt(pressPos);
+                UpdatePreview();
             }
-            else
+            else if (painting || lineStart.HasValue)
             {
                 var tile = TileAt(pos);
                 if (tile != currentTile)
@@ -176,18 +190,61 @@ namespace Horizonte.Presentation
 
             if (!up) return;
             pressing = false;
-            if (Tool == Tool.Explore)
+            if (dragged)
             {
-                if (!dragged) game.Inspect(currentTile.x, currentTile.y);
+                RestorePreview();
+                return;
             }
-            else Commit();
+            currentTile = TileAt(pos);
+            switch (shapeKind)
+            {
+                case Tools.Shape.None:
+                    game.Inspect(currentTile.x, currentTile.y);
+                    break;
+                case Tools.Shape.Line:
+                    if (!lineStart.HasValue)
+                    {
+                        lineStart = startTile = currentTile;
+                        UpdatePreview();
+                        hud.ShowCost("Toca dónde termina la calle");
+                        return;
+                    }
+                    startTile = lineStart.Value;
+                    lineStart = null;
+                    Commit();
+                    break;
+                default:
+                    if (!painting) startTile = currentTile;
+                    painting = false;
+                    Commit();
+                    break;
+            }
             ClearPreview();
         }
 
+        const float LongPress = .4f;
+        float pressTime;
+        bool painting;
+        /// <summary>First tap of a road: the street runs from here to the next tap.</summary>
+        Vector2Int? lineStart;
+
         void CancelPress()
         {
-            pressing = false;
-            ClearPreview();
+            bool was = pressing;
+            pressing = painting = false;
+            if (was) RestorePreview();
+        }
+
+        /// <summary>After a pan only the start of a road being traced stays marked.</summary>
+        void RestorePreview()
+        {
+            if (lineStart.HasValue)
+            {
+                startTile = currentTile = lineStart.Value;
+                UpdatePreview();
+                hud.ShowCost("Toca dónde termina la calle");
+            }
+            else ClearPreview();
         }
 
         Vector2Int TileAt(Vector2 screen)
@@ -312,13 +369,35 @@ namespace Horizonte.Presentation
             }
             if (Tool.IsBulldoze)
             {
-                int removed = 0;
-                foreach (var (x, y) in shape) if (city.Bulldoze(x, y)) removed++;
-                if (removed == 0) hud.Toast("No hay nada que demoler ahí");
+                var targets = new HashSet<int>();
+                int buildings = 0, roads = 0;
+                foreach (var (x, y) in shape)
+                {
+                    if (!city.InBounds(x, y)) continue;
+                    int i = city.Index(x, y);
+                    if (city.Building[i] == Catalog.None || !targets.Add(city.Anchor[i])) continue;
+                    if (city.DefAt(i).IsRoad) roads++; else buildings++;
+                }
+                if (targets.Count == 0) { hud.Toast("No hay nada que demoler ahí"); return; }
+                var tiles = new List<(int x, int y)>();
+                foreach (int a in targets) tiles.Add((a % city.Width, a / city.Width));
+                if (targets.Count == 1) { Demolish(tiles); return; }
+                string what = buildings > 0 && roads > 0 ? $"{Count(buildings, "edificio", "edificios")} y {Count(roads, "calle", "calles")}"
+                    : buildings > 0 ? Count(buildings, "edificio", "edificios") : Count(roads, "calle", "calles");
+                hud.Confirm($"¿Demoler {what}?\nCuesta ${(long)targets.Count * Catalog.BulldozeCost:N0} y no se puede deshacer.", "Demoler", () => Demolish(tiles));
                 return;
             }
             int placed = city.PlaceMany(Tool.Building, shape, out var problem, turned);
             if (problem != PlaceResult.Ok && (placed == 0 || problem == PlaceResult.NoMoney || problem == PlaceResult.NoWood)) hud.Toast(Message(problem));
+        }
+
+        static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+
+        void Demolish(List<(int x, int y)> tiles)
+        {
+            int removed = 0;
+            foreach (var (x, y) in tiles) if (game.City.Bulldoze(x, y)) removed++;
+            if (removed < tiles.Count) hud.Toast(removed == 0 ? "No alcanza el dinero para demoler" : $"Solo alcanzó para demoler {removed}");
         }
 
         string BusyMessage()

@@ -194,7 +194,6 @@ namespace Horizonte.Presentation
             poolFilters = new MeshFilter[chunkFilters.Length];
             felling.Clear();
             warnings.Clear();
-            layerFilter = null;
             dropsFilter = null;
             var mats = Palette.Get(GroundMaterials);
             for (int i = 0; i < chunkFilters.Length; i++)
@@ -361,7 +360,7 @@ namespace Horizonte.Presentation
                     if (w == null) continue;
                     w.transform.rotation = cam.transform.rotation;
                     // About the same size on screen whatever the zoom.
-                    w.transform.localScale = Vector3.one * Mathf.Clamp(Vector3.Distance(cam.transform.position, w.transform.position) * .028f, 1.6f, 7f);
+                    w.transform.localScale = Vector3.one * Mathf.Clamp(Vector3.Distance(cam.transform.position, w.transform.position) * .033f, 2f, 8f) * (1 + .08f * Mathf.Sin(Time.unscaledTime * 4));
                 }
         }
 
@@ -864,31 +863,38 @@ namespace Horizonte.Presentation
         /// <summary>
         /// How a hydroelectric plant stands: its intake must reach the water, which the model has on its left (or on its
         /// right in the mirrored model).
-        /// Facing the street with the river behind would leave the intake pointing along the bank, so the plant turns a
-        /// quarter to put the river on its left and the street along its side drive.
+        /// Every way it can stand is weighed: the intake goes to the side with the most water along it, and among those the
+        /// front faces a street, and failing that the way the player placed it.
         /// </summary>
         (int rotation, bool mirrored) HydroStance(int anchor, int w, int h)
         {
             int r = city.Rotation[anchor] & 3;
-            foreach (int turn in new[] { 0, 1, 3 })
-            {
-                int t = (r + turn) & 3;
-                bool left = WaterAlong(anchor, w, h, (t + 1) & 3), right = WaterAlong(anchor, w, h, (t + 3) & 3);
-                if (left || right) return (t, !left);
-            }
-            return (r, false);
+            (int rotation, bool mirrored) best = (r, false);
+            int bestScore = 0;
+            for (int t = 0; t < 4; t++)
+                foreach (bool mirrored in new[] { false, true })
+                {
+                    int water = Along(anchor, w, h, mirrored ? (t + 3) & 3 : (t + 1) & 3, true);
+                    if (water == 0) continue;
+                    int score = water * 100 + (Along(anchor, w, h, t, false) > 0 ? 10 : 0) + (t == r ? 1 : 0);
+                    if (score > bestScore) { bestScore = score; best = (t, mirrored); }
+                }
+            return best;
         }
 
-        bool WaterAlong(int anchor, int w, int h, int side)
+        /// <summary>Tiles of water (or of street) touching one side of a lot.</summary>
+        int Along(int anchor, int w, int h, int side, bool water)
         {
-            int x = anchor % city.Width, y = anchor / city.Width, n = (side & 1) == 0 ? w : h;
+            int x = anchor % city.Width, y = anchor / city.Width, n = (side & 1) == 0 ? w : h, count = 0;
             for (int k = 0; k < n; k++)
             {
                 int tx = side == 0 || side == 2 ? x + k : side == 1 ? x - 1 : x + w;
                 int ty = side == 1 || side == 3 ? y + k : side == 0 ? y - 1 : y + h;
-                if (city.InBounds(tx, ty) && city.Terrain[city.Index(tx, ty)] == Simulation.Terrain.Water) return true;
+                if (!city.InBounds(tx, ty)) continue;
+                int i = city.Index(tx, ty);
+                if (water ? city.Terrain[i] == Simulation.Terrain.Water || city.LakeOf[i] > 0 : city.DefAt(i)?.IsRoad == true) count++;
             }
-            return false;
+            return count;
         }
 
         void RefreshBuilding(int i)
@@ -921,12 +927,10 @@ namespace Horizonte.Presentation
 
         // ---------------------------------------------------------------- information layers
 
-        public enum Layer { None, Power, Water, Sewage, Waste, Services }
+        public enum Layer { None, Health, Safety, Fire, Education }
 
         Layer layer;
         float layerRefreshAt;
-        MeshFilter layerFilter;
-        readonly MeshBuilder layerMesh = new MeshBuilder(1);
         MaterialPropertyBlock block;
         static readonly Color Has = new Color(.45f, 1f, .45f), Lacks = new Color(1f, .38f, .34f), Source = new Color(.45f, .7f, 1f), Partly = new Color(1f, .85f, .35f), Neutral = new Color(.62f, .62f, .66f);
 
@@ -1190,7 +1194,12 @@ namespace Horizonte.Presentation
                     if (def.Legacy) icon = "warning";
                     else if (!city.Served[a] && !def.Standalone) icon = "road";
                     else if (def.PowerUse > 0 && def.PowerSupply <= 0 && !city.Powered[a]) icon = "bolt";
-                    else if (def.Kind == Kind.Housing && city.Population >= Catalog.ServiceThreshold(Service.Water) && !city.Covered(a, Service.Water)) icon = "water";
+                    else foreach (var s in new[] { Service.Water, Service.Sewage, Service.Waste })
+                        if (city.Population >= Catalog.ServiceThreshold(s) && def.Service != s && Catalog.Use(def, s, city.Occupants[a]) > 0 && !city.Covered(a, s))
+                        {
+                            icon = s == Service.Water ? "water" : s == Service.Sewage ? "sewage" : "waste";
+                            break;
+                        }
                     if (icon != null) wanted[a] = icon;
                 }
             var gone = new List<int>();
@@ -1226,8 +1235,10 @@ namespace Horizonte.Presentation
             go.transform.SetParent(transform, false);
             go.transform.position = at;
             go.transform.localScale = Vector3.one * 4.5f;
-            Part(go.transform, "Fondo", WarningLook("circulo"), 0);
-            Part(go.transform, "Icono", WarningLook(icon), -.01f).localScale = Vector3.one * .62f;
+            // A white ring around a disc in the colour of what is missing, so it reads from far away.
+            Part(go.transform, "Borde", WarningLook("borde"), .01f).localScale = Vector3.one * 1.18f;
+            Part(go.transform, "Fondo", WarningLook("circulo " + icon), 0);
+            Part(go.transform, "Icono", WarningLook(WarningIcon(icon)), -.01f).localScale = Vector3.one * .62f;
             return go;
         }
 
@@ -1244,14 +1255,30 @@ namespace Horizonte.Presentation
             return go.transform;
         }
 
+        static string WarningIcon(string kind) => kind == "sewage" ? "water" : kind == "waste" ? "trash" : kind;
+
+        /// <summary>Disc colour by what is missing: red for a street or an old size, amber power, blue water, brown sewage, green waste.</summary>
+        static Color WarningColour(string kind)
+        {
+            switch (kind)
+            {
+                case "bolt": return new Color(.93f, .56f, .05f, .96f);
+                case "water": return new Color(.1f, .45f, .9f, .96f);
+                case "sewage": return new Color(.48f, .3f, .14f, .96f);
+                case "waste": return new Color(.2f, .55f, .2f, .96f);
+                default: return new Color(.78f, .12f, .1f, .96f);
+            }
+        }
+
         Material WarningLook(string icon)
         {
             if (warningLooks.TryGetValue(icon, out var m)) return m;
             m = new Material(Palette.Get("Selection")) { name = "Aviso " + icon };
-            var sprite = icon == "circulo" ? UiKit.Circle : Icons.Get(icon);
+            bool disc = icon.StartsWith("circulo") || icon == "borde";
+            var sprite = disc ? UiKit.Circle : Icons.Get(icon);
             m.SetTexture("_BaseMap", sprite.texture);
-            m.SetColor("_BaseColor", icon == "circulo" ? new Color(.72f, .12f, .1f, .92f) : Color.white);
-            m.renderQueue = 3100;
+            m.SetColor("_BaseColor", icon == "borde" ? Color.white : disc ? WarningColour(icon.Length > 8 ? icon.Substring(8) : "") : Color.white);
+            m.renderQueue = icon == "borde" ? 3099 : disc ? 3100 : 3101;
             return warningLooks[icon] = m;
         }
 
@@ -1259,46 +1286,9 @@ namespace Horizonte.Presentation
         {
             layerRefreshAt = Time.unscaledTime + 1;
             foreach (var kv in buildings) Tint(kv.Key, kv.Value);
-            if (layerFilter == null)
-            {
-                var go = new GameObject("Capa", typeof(MeshFilter), typeof(MeshRenderer));
-                go.transform.SetParent(transform, false);
-                var mr = go.GetComponent<MeshRenderer>();
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                mr.receiveShadows = false;
-                layerFilter = go.GetComponent<MeshFilter>();
-                layerFilter.sharedMesh = new Mesh();
-            }
-            layerMesh.Clear();
-            var service = LayerService(layer);
-            if (layer != Layer.None && layer != Layer.Services)
-            {
-                // The cables or pipes under the streets that are part of a working network.
-                for (int i = 0; i < city.Building.Length; i++)
-                {
-                    int x = i % city.Width, y = i / city.Width;
-                    if (!city.IsRoad(x, y)) continue;
-                    bool live = layer == Layer.Power ? city.PowerCover[i] : city.UtilityReaches(service, city.RoadNetwork(i));
-                    if (!live) continue;
-                    float x0 = x * TileSize, z0 = y * TileSize, m = TileSize * .5f, half = .55f;
-                    for (int d = 0; d < 4; d++)
-                    {
-                        if (!city.IsRoad(x + City.DX[d], y + City.DY[d])) continue;
-                        float ex = x0 + m + City.DX[d] * m, ez = z0 + m + City.DY[d] * m;
-                        layerMesh.Flat(0, Mathf.Min(x0 + m, ex) - half, Mathf.Min(z0 + m, ez) - half, Mathf.Max(x0 + m, ex) + half, Mathf.Max(z0 + m, ez) + half, .09f);
-                    }
-                    layerMesh.Flat(0, x0 + m - half, z0 + m - half, x0 + m + half, z0 + m + half, .09f);
-                }
-            }
-            layerFilter.sharedMesh = layerMesh.ToMesh(layerFilter.sharedMesh);
-            var colour = layer == Layer.Power ? new Color(1f, .85f, .2f, .9f) : layer == Layer.Water ? new Color(.3f, .7f, 1f, .9f) : layer == Layer.Sewage ? new Color(.7f, .5f, .3f, .9f) : new Color(.5f, .85f, .4f, .9f);
-            var mat = layerFilter.GetComponent<MeshRenderer>().sharedMaterial;
-            if (mat == null) layerFilter.GetComponent<MeshRenderer>().sharedMaterial = mat = new Material(Palette.Get("Selection")) { name = "Capa" };
-            mat.SetColor("_BaseColor", colour);
-            layerFilter.gameObject.SetActive(layer != Layer.None);
         }
 
-        static Service LayerService(Layer l) => l == Layer.Water ? Service.Water : l == Layer.Sewage ? Service.Sewage : l == Layer.Waste ? Service.Waste : Service.None;
+        static Service LayerService(Layer l) => l == Layer.Health ? Service.Health : l == Layer.Safety ? Service.Safety : l == Layer.Fire ? Service.Fire : l == Layer.Education ? Service.Education : Service.None;
 
         void Tint(int anchor, GameObject go)
         {
@@ -1308,38 +1298,17 @@ namespace Horizonte.Presentation
             foreach (var r in go.GetComponentsInChildren<MeshRenderer>(true)) r.SetPropertyBlock(off ? null : block);
         }
 
-        /// <summary>Colour of a building in the current layer.</summary>
+        /// <summary>Colour of a building in the current layer: blue where the service comes from, green covered, red not.</summary>
         Color StateColour(int a)
         {
             var def = city.DefAt(a);
             if (def == null) return Neutral;
-            switch (layer)
-            {
-                case Layer.Power:
-                    if (def.PowerSupply > 0) return Source;
-                    if (def.PowerUse <= 0) return Neutral;
-                    return city.Powered[a] ? Has : Lacks;
-                case Layer.Water:
-                case Layer.Sewage:
-                case Layer.Waste:
-                    var s = LayerService(layer);
-                    // Intakes are where the water comes from; a dry one shows red.
-                    if (layer == Layer.Water && def.Intake > 0) return city.IntakeYield(a) > 0 ? Source : Lacks;
-                    if (def.Service == s) return Source;
-                    if (Catalog.Use(def, s, city.Occupants[a]) <= 0) return Neutral;
-                    return city.Covered(a, s) ? Has : Lacks;
-                default:
-                    if (def.Kind == Kind.Service && def.Service != Service.None && !Catalog.IsUtility(def.Service)) return Source;
-                    if (def.Kind != Kind.Housing) return Neutral;
-                    int needed = 0, have = 0;
-                    foreach (var service in Catalog.Services)
-                    {
-                        if (Catalog.IsUtility(service) || city.Population < Catalog.ServiceThreshold(service)) continue;
-                        needed++;
-                        if (city.Covered(a, service)) have++;
-                    }
-                    return needed == 0 || have == needed ? Has : have > 0 ? Partly : Lacks;
-            }
+            var s = LayerService(layer);
+            if (def.Service == s) return Source;
+            // Doctors and schools are for residents; police and firefighters look after every building.
+            bool needs = def.Kind == Kind.Housing || ((s == Service.Safety || s == Service.Fire) && (def.Kind == Kind.Jobs || def.Kind == Kind.Service || def.Kind == Kind.Power));
+            if (!needs) return Neutral;
+            return city.Covered(a, s) ? Has : Lacks;
         }
     }
 }

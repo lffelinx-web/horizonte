@@ -4,6 +4,7 @@ using System.IO;
 using Horizonte.Simulation;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -91,8 +92,25 @@ namespace Horizonte.Presentation
         /// <summary>The camera may zoom out further as the city grows: about 320 m for a village, up to 650 m for a city.</summary>
         void UpdateReach() => Rig.Reach = Mathf.Clamp(320 + Mathf.Sqrt(City.Population) * 12, 320, CameraRig.MaxDistance);
 
+        float lastActive;
+        Vector3 lastFocus;
+        float lastYaw, lastDistance;
+
+        /// <summary>To save battery the phone draws 30 frames a second while nobody touches it and 60 while the player moves around.</summary>
+        void Pace()
+        {
+            if (!Application.isMobilePlatform) return;
+            bool touching = Touchscreen.current != null && Touchscreen.current.press.isPressed;
+            bool moving = (Rig.Focus - lastFocus).sqrMagnitude > .0004f || Mathf.Abs(Rig.Yaw - lastYaw) > .05f || Mathf.Abs(Rig.Distance - lastDistance) > .05f;
+            (lastFocus, lastYaw, lastDistance) = (Rig.Focus, Rig.Yaw, Rig.Distance);
+            if (touching || moving) lastActive = Time.unscaledTime;
+            int target = Time.unscaledTime - lastActive < 1.5f ? 60 : 30;
+            if (Application.targetFrameRate != target) Application.targetFrameRate = target;
+        }
+
         void Update()
         {
+            Pace();
             UpdateReach();
             clock += Time.unscaledDeltaTime * TicksPerSecond[speed];
             // Never fall more than a few ticks behind (for example after the app was in the background).
@@ -538,7 +556,7 @@ namespace Horizonte.Presentation
                 Rig.Focus = CityView.TileCentre(City.Width / 2 - 9, City.Height / 2);
                 Rig.Yaw = 30;
                 Rig.Distance = 230;
-                foreach (var (l, file) in new[] { (CityView.Layer.None, "captura_avisos"), (CityView.Layer.Power, "captura_capa_luz"), (CityView.Layer.Water, "captura_capa_agua"), (CityView.Layer.Services, "captura_capa_servicios") })
+                foreach (var (l, file) in new[] { (CityView.Layer.None, "captura_avisos"), (CityView.Layer.Health, "captura_capa_salud"), (CityView.Layer.Safety, "captura_capa_policia"), (CityView.Layer.Fire, "captura_capa_bomberos") })
                 {
                     View.ShowLayer(l);
                     yield return new WaitForSecondsRealtime(1.5f);

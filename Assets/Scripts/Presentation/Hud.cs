@@ -20,7 +20,7 @@ namespace Horizonte.Presentation
         /// <summary>Whole number with spaces between thousands, as written in Spanish.</summary>
         public static string N(long v) => v.ToString("#,0", Numbers);
 
-        enum Popup { None, Finance, Alerts, Help, Settings, Wood, Layers }
+        enum Popup { None, Finance, Alerts, Help, Settings, Wood, Layers, Resource }
 
         sealed class Btn
         {
@@ -94,6 +94,7 @@ namespace Horizonte.Presentation
         Btn loanButton;
         Btn newCityButton, soundButton, musicButton;
         Popup popup;
+        int resourceShown;
 
         // Minimap.
         Texture2D mapTexture;
@@ -186,9 +187,9 @@ namespace Horizonte.Presentation
             levelFill = Rect("Relleno", track, Vector2.zero, new Vector2(.5f, 1), Vector2.zero, Vector2.zero, Vector2.zero);
             Panel(levelFill, UiKit.AccentText, 4, null);
 
-            (popValue, popSub, _) = Stat(bar, "Población", 190, "people", new Color(.75f, .86f, 1f), "Población");
-            (satValue, satSub, satIcon) = Stat(bar, "Satisfacción", 190, "smile", UiKit.Good, "Satisfacción");
-            (moneyValue, moneySub, _) = Stat(bar, "Presupuesto", 240, "coin", UiKit.Gold, "Presupuesto");
+            (popValue, popSub, _) = Stat(bar, "Población", 170, "people", new Color(.75f, .86f, 1f), "Población");
+            (satValue, satSub, satIcon) = Stat(bar, "Satisfacción", 170, "smile", UiKit.Good, "Satisfacción");
+            (moneyValue, moneySub, _) = Stat(bar, "Presupuesto", 220, "coin", UiKit.Gold, "Presupuesto");
             BuildClock(bar);
             BuildWood(bar);
             BuildResources(bar);
@@ -243,30 +244,70 @@ namespace Horizonte.Presentation
             sub.text = "Vender";
         }
 
-        /// <summary>What the city produces against what it uses: power, water, sewage and waste.</summary>
+        /// <summary>What the city produces against what it uses: power, water, sewage and waste. Touching one opens its exact figures.</summary>
         void BuildResources(RectTransform bar)
         {
-            const float itemWidth = 150;
-            var b = Block(bar, "Recursos", itemWidth * 4 + 16);
+            const float itemWidth = 168;
+            var b = Block(bar, "Recursos", itemWidth * 4 + 12);
             TextAt(b, 14, 8, 400, 24, 19, TextAnchor.MiddleLeft, UiKit.TextDim).text = "Producción / Consumo";
-            string[] icons = { "bolt", "water", "water", "trash" };
-            Color[] colors = { UiKit.Warn, new Color(.45f, .75f, 1f), new Color(.62f, .52f, .4f), new Color(.6f, .85f, .55f) };
             for (int k = 0; k < 4; k++)
             {
-                float x = 8 + k * itemWidth;
-                Icon(b, icons[k], x + 18, 58, 30, colors[k]);
-                resourceValues[k] = TextAt(b, x + 38, 40, itemWidth - 44, 36, 23, TextAnchor.MiddleLeft, Color.white, true);
-                FitOneLine(resourceValues[k], 14);
+                int which = k;
+                var item = At(ResourceNames[k], b, 6 + k * itemWidth, 30, itemWidth - 4, 56);
+                item.gameObject.AddComponent<Image>().color = Color.clear;
+                item.gameObject.AddComponent<Button>().onClick.AddListener(() => ShowResourceDetail(which));
+                Icon(item, ResourceIcons[k], 16, 28, 28, ResourceColors[k]);
+                resourceValues[k] = TextAt(item, 34, 13, itemWidth - 38, 30, 22, TextAnchor.MiddleLeft, Color.white, true);
+                FitOneLine(resourceValues[k], 13);
             }
         }
+
+        static readonly string[] ResourceNames = { "Energía", "Agua", "Drenaje", "Basura" };
+        static readonly string[] ResourceIcons = { "bolt", "water", "water", "trash" };
+        static readonly Color[] ResourceColors = { UiKit.Warn, new Color(.45f, .75f, 1f), new Color(.62f, .52f, .4f), new Color(.6f, .85f, .55f) };
+
+        void ShowResourceDetail(int k)
+        {
+            if (popup == Popup.Resource && resourceShown == k) { TogglePopup(Popup.None); return; }
+            resourceShown = k;
+            popup = Popup.None;
+            TogglePopup(Popup.Resource);
+        }
+
+        /// <summary>Short figure with its unit: "7,3 mil MW", "17,9 t".</summary>
+        static string Amount(long v, string unit)
+        {
+            if (unit == "kg" && Math.Abs(v) >= 1000) return (v / 1000.0).ToString(Math.Abs(v) >= 100000 ? "0" : "0.#", Numbers) + " t";
+            return $"{Short(v)} {unit}";
+        }
+
+        /// <summary>Exact figure with its unit, for the detail window.</summary>
+        static string Exact(long v, string unit) => unit == "kg" && Math.Abs(v) >= 1000 ? $"{N(v)} kg ({(v / 1000.0).ToString("0.0", Numbers)} t)" : $"{N(v)} {unit}";
+
+        static Color ResourceColor(int produced, int used) =>
+            produced == 0 && used == 0 ? UiKit.TextDim : used > produced ? UiKit.Bad : used > produced * .9f ? UiKit.Warn : UiKit.Good;
 
         void ShowResource(int k, int produced, int used, string unit)
         {
             var t = resourceValues[k];
-            t.text = $"{N(produced)} / {N(used)} {unit}";
-            t.color = produced == 0 && used == 0 ? UiKit.TextDim : used > produced ? UiKit.Bad : used > produced * .85f ? UiKit.Warn : UiKit.Good;
+            // Same unit on both sides only once at the end, except tonnes and kilos which may differ.
+            string p = Amount(produced, unit), u = Amount(used, unit);
+            string pu = p.EndsWith(" t") == u.EndsWith(" t") && p.EndsWith(" " + unit) ? p.Substring(0, p.Length - unit.Length - 1) : p;
+            t.text = $"{pu} / {u}";
+            t.color = ResourceColor(produced, used);
         }
 
+        (int produced, int used, string unit) ResourceFigures(int k)
+        {
+            var c = game.City;
+            switch (k)
+            {
+                case 0: return (c.PowerSupply, c.PowerDemand, "MW");
+                case 1: return (c.UtilitySupply(Service.Water), c.UtilityDemand(Service.Water), "m³");
+                case 2: return (c.UtilitySupply(Service.Sewage), c.UtilityDemand(Service.Sewage), "m³");
+                default: return (c.UtilitySupply(Service.Waste), c.UtilityDemand(Service.Waste), "kg");
+            }
+        }
         RectTransform Block(RectTransform bar, string name, float width, bool divider = true)
         {
             var rt = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
@@ -367,7 +408,15 @@ namespace Horizonte.Presentation
             }
         }
 
-        static string Short(long v) => v >= 10000 ? $"{v / 1000} mil" : N(v);
+        /// <summary>Short figure: "850", "7,3 mil", "153 mil", "1,25 M".</summary>
+        static string Short(long v)
+        {
+            long a = Math.Abs(v);
+            if (a < 1000) return N(v);
+            if (a < 100000) return (v / 1000.0).ToString("0.#", Numbers) + " mil";
+            if (a < 1000000) return $"{v / 1000} mil";
+            return (v / 1000000.0).ToString("0.##", Numbers) + " M";
+        }
 
         // ================================================================ left column and pop-up
 
@@ -422,11 +471,11 @@ namespace Horizonte.Presentation
             MakeButton(woodRow, "Vender todo", 206, 0, 190, 56, 14, null, 0, "Vender todo", 21, () => SellWood(int.MaxValue));
 
             layersRow = At("Capas", popupPanel, 22, 0, 396, 56);
-            var layers = new[] { (CityView.Layer.Power, "bolt", UiKit.Warn), (CityView.Layer.Water, "water", new Color(.45f, .75f, 1f)), (CityView.Layer.Sewage, "water", new Color(.75f, .55f, .35f)), (CityView.Layer.Waste, "trash", new Color(.6f, .85f, .55f)), (CityView.Layer.Services, "cross", new Color(1f, .6f, .6f)) };
+            var layers = new[] { (CityView.Layer.Health, "cross", new Color(1f, .55f, .55f)), (CityView.Layer.Safety, "shield", new Color(.55f, .7f, 1f)), (CityView.Layer.Fire, "flame", new Color(1f, .6f, .25f)), (CityView.Layer.Education, "school", new Color(.95f, .85f, .4f)) };
             for (int k = 0; k < layers.Length; k++)
             {
                 var (l, icon, tint) = layers[k];
-                var b = MakeButton(layersRow, l.ToString(), k * 80.5f, 0, 74, 56, 12, icon, 30, null, 0, () => SetLayer(l));
+                var b = MakeButton(layersRow, l.ToString(), k * 100.5f, 0, 94, 56, 12, icon, 30, null, 0, () => SetLayer(l));
                 b.Icon.color = tint;
                 layerButtons.Add((l, b));
             }
@@ -446,7 +495,7 @@ namespace Horizonte.Presentation
             popup = popup == which ? Popup.None : which;
             resetArmedUntil = 0;
             popupPanel.gameObject.SetActive(popup != Popup.None);
-            if (popup == Popup.Settings)
+            if (popup == Popup.Settings || popup == Popup.Resource)
             {
                 // Settings hang under the gear on the right; the rest open beside the left column.
                 popupPanel.anchorMin = popupPanel.anchorMax = popupPanel.pivot = new Vector2(1, 1);
@@ -498,9 +547,21 @@ namespace Horizonte.Presentation
                     break;
                 case Popup.Layers:
                     popupTitle.text = "Capas";
-                    popupBody.text = "Mira la ciudad por servicio: <color=#73FF73>verde</color> lo tiene, <color=#FF6157>rojo</color> le falta, <color=#73B3FF>azul</color> es de donde sale. La luz, el agua, el drenaje y la basura llegan por las calles conectadas a sus plantas.\n" + (game.View.CurrentLayer == CityView.Layer.None ? "" : "<color=#A9BCE0>Toca la misma capa para quitarla.</color>");
+                    popupBody.text = "Mira la ciudad por servicio: <color=#73FF73>verde</color> lo tiene, <color=#FF6157>rojo</color> le falta, <color=#73B3FF>azul</color> es de donde sale. Salud y educación cuentan para las casas; policía y bomberos, para todos los edificios.\n" + (game.View.CurrentLayer == CityView.Layer.None ? "" : "<color=#A9BCE0>Toca la misma capa para quitarla.</color>");
                     foreach (var (l, b) in layerButtons) b.Back.color = l == game.View.CurrentLayer ? UiKit.Accent : UiKit.ButtonColor;
                     break;
+                case Popup.Resource:
+                {
+                    var (produced, used, unit) = ResourceFigures(resourceShown);
+                    popupTitle.text = ResourceNames[resourceShown];
+                    int percent = produced > 0 ? Mathf.RoundToInt(100f * used / produced) : used > 0 ? 999 : 0;
+                    string state = produced == 0 && used == 0 ? "Todavía no se produce ni se usa."
+                        : used > produced ? $"<color={Hex(UiKit.Bad)}>Falta {Exact(used - produced, unit)}: algunos edificios se quedan sin servicio.</color>"
+                        : used > produced * .9f ? $"<color={Hex(UiKit.Warn)}>Casi al límite: construye más antes de que falte.</color>"
+                        : $"<color={Hex(UiKit.Good)}>Sobra {Exact(produced - used, unit)}.</color>";
+                    popupBody.text = $"Producción:  <b>{Exact(produced, unit)}</b>\nConsumo:  <b>{Exact(used, unit)}</b>\nEn uso:  <b>{(percent >= 999 ? "—" : percent + " %")}</b>\n{state}";
+                    break;
+                }
                 case Popup.Alerts:
                     popupTitle.text = "Avisos";
                     popupBody.text = alerts.Count == 0 ? "Todo en orden." : "• " + string.Join("\n• ", alerts);
@@ -510,7 +571,7 @@ namespace Horizonte.Presentation
                     popupBody.text =
                         "Traza <b>calles</b> conectadas con la carretera y coloca los edificios junto a ellas. Empieza con un <b>generador</b>, unas casas y una tienda: sin calle, sin luz y sin empleos nadie llega.\n\n" +
                         "Las casas se construyen con <b>madera</b> y no se construye donde hay árboles. Pon un <b>puesto de tala temporal</b> junto a los árboles y márcalos con <b>Talar</b>: el leñador los corta y trae la madera. Un día dura 8 minutos y los impuestos se cobran cada mañana.\n\n" +
-                        "<color=#A9BCE0>Un dedo construye o, en Explorar, mueve el mapa. Dos dedos mueven, acercan y giran. Toca un edificio para ver sus datos.</color>";
+                        "<color=#A9BCE0>Un dedo desliza el mapa; tocar usa la herramienta y, para varias casillas, mantén presionado y arrastra. Dos dedos acercan y giran. Toca un edificio para ver sus datos.</color>";
                     break;
                 case Popup.Settings:
                     popupTitle.text = "Ajustes";
@@ -533,7 +594,7 @@ namespace Horizonte.Presentation
             }
             popupPanel.sizeDelta = new Vector2(440, y + 8);
             // Never run under the bottom bar: a tall window moves up as far as it needs to.
-            if (popup != Popup.Settings)
+            if (popup != Popup.Settings && popup != Popup.Resource)
             {
                 float room = safe.rect.height - (bottomPad + 118 - safe.anchorMin.y * 887);
                 float top = Mathf.Clamp(room - (y + 8), 12, 299);
@@ -1183,6 +1244,44 @@ namespace Horizonte.Presentation
             toastPanel.gameObject.SetActive(false);
         }
 
+        RectTransform confirmPanel;
+        Text confirmText;
+        Action confirmYes;
+
+        /// <summary>Asks before something that cannot be undone, such as demolishing many buildings at once.</summary>
+        public void Confirm(string question, string yes, Action onYes)
+        {
+            if (confirmPanel == null)
+            {
+                confirmPanel = Rect("Confirmar", wide, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, 40), new Vector2(520, 190));
+                Panel(confirmPanel, UiKit.PanelColor, 22);
+                Icon(confirmPanel, "warning", 46, 52, 40, UiKit.Warn);
+                confirmText = TextAt(confirmPanel, 84, 18, 420, 70, 25, TextAnchor.MiddleLeft, Color.white, true);
+                MakeButton(confirmPanel, "Cancelar", 24, 112, 228, 58, 14, null, 0, "Cancelar", 21, CloseConfirm);
+                var ok = MakeButton(confirmPanel, "Aceptar", 268, 112, 228, 58, 14, null, 0, yes, 21, () =>
+                {
+                    var act = confirmYes;
+                    CloseConfirm();
+                    act?.Invoke();
+                });
+                ok.Back.color = new Color(.62f, .16f, .14f, .96f);
+                confirmYesLabel = ok.Label;
+            }
+            confirmText.text = question;
+            if (confirmYesLabel != null) confirmYesLabel.text = yes;
+            confirmYes = onYes;
+            confirmPanel.gameObject.SetActive(true);
+            confirmPanel.SetAsLastSibling();
+        }
+
+        Text confirmYesLabel;
+
+        public void CloseConfirm()
+        {
+            confirmYes = null;
+            if (confirmPanel != null) confirmPanel.gameObject.SetActive(false);
+        }
+
         public void Toast(string text)
         {
             toastText.text = text;
@@ -1240,8 +1339,8 @@ namespace Horizonte.Presentation
             levelText.text = $"Nivel de ciudad {Progress.Level(c.Population)}";
             levelFill.anchorMax = new Vector2(Mathf.Max(.02f, Progress.LevelProgress(c.Population)), 1);
 
-            popValue.text = N(c.Population);
-            popSub.text = $"Empleos {N(c.Jobs)}";
+            popValue.text = Short(c.Population);
+            popSub.text = $"Empleos {Short(c.Jobs)}";
 
             if (c.Population == 0)
             {
@@ -1259,7 +1358,7 @@ namespace Horizonte.Presentation
                 satIcon.color = mood;
             }
 
-            moneyValue.text = $"$ {N(c.Money)}";
+            moneyValue.text = Math.Abs(c.Money) >= 1000000 ? $"$ {Short(c.Money)}" : $"$ {N(c.Money)}";
             moneyValue.color = c.Money < 0 ? UiKit.Bad : Color.white;
             int net = c.LastIncome - c.LastExpenses;
             if (!c.HasBudget)
@@ -1286,6 +1385,7 @@ namespace Horizonte.Presentation
             ShowResource(1, c.UtilitySupply(Service.Water), c.UtilityDemand(Service.Water), "m³");
             ShowResource(2, c.UtilitySupply(Service.Sewage), c.UtilityDemand(Service.Sewage), "m³");
             ShowResource(3, c.UtilitySupply(Service.Waste), c.UtilityDemand(Service.Waste), "kg");
+            if (popup == Popup.Resource) FillPopup();
 
             SetDemand(0, c.DemandResidential);
             SetDemand(1, c.DemandCommercial);
